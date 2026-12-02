@@ -9,7 +9,7 @@ import { fileURLToPath } from 'url';
 import { createRequire } from 'module';
 import yaml from 'js-yaml';
 import { marked } from 'marked';
-import { check, Site, storySchema, pageSchema, Group, ImageFolder, Themes } from './schema.mjs';
+import { check, Site, storySchema, pageSchema, Group, ImageFolder, ImageNames, Themes } from './schema.mjs';
 import { loadCatalogues, translator, flatten, unflatten } from './i18n.mjs';
 import { esc, ordinals, PLACE, siteContext, storyFiles, siteFiles } from './pages.mjs';
 import { libraryItems, storyFolders, isImage, isBattle, isZone } from './folders.mjs';
@@ -242,6 +242,11 @@ function readContent(p, storyDir, engine, onProblem = null) {
   };
   const imageLib = dir => library(dir, isImage, /^[a-z0-9][a-z0-9-]*-[0-9a-f]{6}$/, 'an image folder is named <name>-<six hex digits>, such as hastings-knights-3f9a1c, and kitap image <file> <name> makes one');
   const storyImages = path.join(shared, 'images'), commonImages = path.join(p.content, 'shared', 'images');
+  // the story's names of images: a text, a marker or a card names an image by a name of the story's own, and
+  // shared/images.yaml gives the folder that shows it, or none. The pages keep the names, so no file is rewritten
+  // when an image is found or swapped.
+  const namesFile = path.join(shared, 'images.yaml');
+  const imageNames = exists(namesFile) ? readYaml(namesFile, ImageNames) : {};
 
   // --- image folders: <id>/image.yaml, and the original where this machine has it, read when a text, marker or card
   // first names one. Its objects are in the asset store, or with --local-assets the original is copied to dist/assets/.
@@ -266,15 +271,23 @@ function readContent(p, storyDir, engine, onProblem = null) {
     folderImages[id] = { id, dir: rel(dir), meta: rel(meta), file, url: m.url ?? null, sha256: m.sha256, keys, links: { ...links, og }, defaultLang: m.default_language, translator: t };
     return id;
   };
-  // an image a text, an engine item or a card names: the image folder the scope sees by that id
+  // an image a text, an engine item or a card names: the image folder the scope sees by that id, else the folder
+  // shared/images.yaml gives that name, or null where it gives none. A folder's id is never looked up, so a story
+  // that names its images by their ids reads as before.
   // An id no folder holds is a placeholder, where the caller lets it wait: a plan names an image before the image
   // is found, and the text, marker or card that will show it holds the name until then. The page shows a labelled
   // box in its place, a check and a build say that it waits, and a strict build stops on it, so none reaches a site.
-  const resolveImage = (s, ref, at, { waits = true } = {}) => {
+  const resolveImage = (s, ref, at, { waits = true, named = false } = {}) => {
     if (!/^[a-z0-9][a-z0-9-]*$/.test(ref)) fail(at, `unknown image "${ref}", an image id is lowercase letters, digits and dashes`);
     const dirs = s.imageDirs.map(d => imageLib(d).get(ref)).filter(Boolean);
     if (dirs.length > 1) fail(at, `image "${ref}" is in ${dirs.map(rel).join(' and ')}, keep one`);
     if (dirs.length) return loadImageFolder(dirs[0], ref);
+    // the names are the story's own: an included item that sees no story folder, such as a book-wide battle,
+    // shows the same image in every story. A name gives a folder id, which is not looked up again.
+    const name = !named && s.imageDirs.includes(storyImages) ? imageNames[ref] : undefined;
+    if (name === 'none') return null;
+    if (name) return resolveImage(s, name, `${at}, named ${ref} in ${rel(namesFile)}`, { waits: false, named: true });
+    if (named) fail(at, `unknown image "${ref}", make its folder with kitap image <file> <name>, or give the name another folder`);
     if (p.strict || !waits) fail(at, `unknown image "${ref}"`);
     if (!waiting.has(ref)) {
       waiting.set(ref, at);
@@ -352,8 +365,10 @@ function readContent(p, storyDir, engine, onProblem = null) {
       const [textFile, source] = found;
       if (!fallback) pageText.texts[lang] = source;
       // the image ids become the bundle's, so the Markdown export and og:image find an included item's images
+      // a name shared/images.yaml gives none takes its line out
       texts[lang] = source.replace(/^(@image\s+)(\S+)(\s*)$/gm, (_, head, imgId, tail) => {
         const id = resolveImage(s, imgId, rel(textFile));
+        if (!id) return '';
         firstImages[lang] ??= id;
         return head + id + tail;
       });
@@ -392,10 +407,12 @@ function readContent(p, storyDir, engine, onProblem = null) {
     const pg = attempt(n.dir, () => readPage(n.dir, n.scope));
     return pg && (n.scope.decorate?.(pg) ?? pg);
   }).filter(Boolean);
-  const coverImage = story.cover ? attempt(storyDir, () => resolveImage(storyScope, story.cover, `${rel(storyFile)} cover`, { waits: false })) ?? null : null;
+  const coverOf = (ref, field) => resolveImage(storyScope, ref, `${rel(storyFile)} ${field}`, { waits: false })
+    ?? fail(rel(storyFile), `${field}: "${ref}" is given none in shared/images.yaml, and a cover shows an image`);
+  const coverImage = story.cover ? attempt(storyDir, () => coverOf(story.cover, 'cover')) ?? null : null;
   // a second cover for a dark screen stands beside the first, which link previews and light screens show
   if (story.cover_dark && !story.cover) attempt(storyDir, () => fail(rel(storyFile), 'cover_dark is the cover on a dark screen, add cover for every other screen'));
-  const coverDarkImage = story.cover_dark ? attempt(storyDir, () => resolveImage(storyScope, story.cover_dark, `${rel(storyFile)} cover_dark`, { waits: false })) ?? null : null;
+  const coverDarkImage = story.cover_dark ? attempt(storyDir, () => coverOf(story.cover_dark, 'cover_dark')) ?? null : null;
   // the engine's checks over the whole story, the images its items show, and the folders it read catalogues from
   const fin = attempt(storyDir, () => engine.read.finish({ story, pages, texts, images, coverImage }, ctx)) ?? {};
   // a page without a text in a language showed its default language text

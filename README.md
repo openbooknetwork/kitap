@@ -68,6 +68,18 @@ before the image is found. The page shows a hatched box with the name in it, `ch
 waits. A page whose text is not written yet waits the same way: it shows a line that says so, `check` lists
 it as `waiting`, and `build --strict` stops on it. So a book's pages can be built and looked at before they
 have their texts.
+
+A story can name its images by names of its own, and give the folder of each in `shared/images.yaml`:
+
+```yaml
+harbour-view: harbour-view-3f9a1c   # @image harbour-view, image: harbour-view or a card's images: [harbour-view]
+quay-at-dawn: none                  # no image: an @image line of it is left out, and a marker or a card shows none
+```
+
+The pages keep the names, so finding or swapping an image changes that one line and no page. A name the file does
+not give is a placeholder, as above. A folder's own id is never looked up, so a page that names a folder reads as
+before.
+
 [writing/](writing/README.md) has the rules for the English of a story and for its translations, with a file per target language.
 [agents/](agents/) has the instructions of the agents every book shares: `translating.md` for whoever hands out a
 translation, `translator.md` and `translation-reviewer.md` for the two agents that do it. A book's

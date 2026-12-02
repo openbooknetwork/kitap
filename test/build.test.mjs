@@ -2,6 +2,7 @@
 // must catch. The map and every other engine test themselves through the same calls.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import crypto from 'crypto';
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
@@ -336,4 +337,61 @@ test('a page with no text yet waits: it shows a placeholder line, a check and a 
   assert.deepEqual(check({ root, story: 'first-story', engine: plain, log: l => said.push(l) }), [], 'the check passes');
   assert.ok(said.some(l => /^waiting: text of .*010-one/.test(l)), 'and says it waits');
   await assert.rejects(build({ root, log: quiet, engine: plain, localAssets: true, strict: true, noStore: true }), /010-one: text\/en\.md is missing/);
+});
+
+test('shared/images.yaml gives a name of the story its image folder, or none', async () => {
+  const root = copy(), story = 'content/first-story', text = `${story}/pages/010-one/text/en.md`;
+  const svg = '<svg xmlns="http://www.w3.org/2000/svg" width="4" height="4"/>';
+  const folder = path.join(root, story, 'shared/images/harbour-view-3f9a1c');
+  fs.mkdirSync(folder, { recursive: true });
+  fs.writeFileSync(path.join(folder, 'image.svg'), svg);
+  const sha256 = crypto.createHash('sha256').update(svg).digest('hex');
+  fs.writeFileSync(path.join(folder, 'image.yaml'), `caption: The harbour\nfile: image.svg\nsha256: ${sha256}\n`);
+  const names = 'harbour-view: harbour-view-3f9a1c\nquay-at-dawn: none\n';
+  fs.writeFileSync(path.join(root, story, 'shared/images.yaml'), names);
+  fs.appendFileSync(path.join(root, text), '\n@image harbour-view\n\n@image quay-at-dawn\n');
+  const lines = [];
+  await build({ root, log: l => lines.push(l), engine: plain, localAssets: true, strict: true, noStore: true });
+  const bundle = bundleOf(root);
+  const shown = bundle.images['harbour-view-3f9a1c'];
+  assert.ok(shown && !shown.placeholder, 'the name shows its folder');
+  assert.ok(!bundle.images['harbour-view'] && !bundle.images['quay-at-dawn'], 'no placeholder stands for either name');
+  assert.ok(!lines.some(l => /waits for its image/.test(l)), 'nothing waits, and a strict build passes');
+  assert.equal(read(root, text).includes('@image harbour-view'), true, 'the page keeps the name');
+  const md = read(root, 'dist/first-story/en.md');
+  assert.ok(md.includes('The harbour'), 'the export shows the image');
+  assert.ok(!md.includes('quay-at-dawn'), 'and none for the name given none');
+  // a name the file gives a folder no story holds stops the build, wherever it stands
+  edit(root, `${story}/shared/images.yaml`, 'harbour-view-3f9a1c', 'harbour-view-000000');
+  await assert.rejects(make(root), /unknown image "harbour-view-000000"/);
+  // a folder's own id is never looked up: a page that names a folder reads as before
+  const root2 = copy();
+  fs.cpSync(folder, path.join(root2, story, 'shared/images/harbour-view-3f9a1c'), { recursive: true });
+  fs.writeFileSync(path.join(root2, story, 'shared/images.yaml'), 'harbour-view-3f9a1c: none\n');
+  fs.appendFileSync(path.join(root2, text), '\n@image harbour-view-3f9a1c\n');
+  await make(root2);
+  assert.ok(bundleOf(root2).images['harbour-view-3f9a1c'], 'the folder id wins over the file');
+});
+
+test('shared/images.yaml: a bad value, a name it does not give, a loop of names and a cover of none', async () => {
+  const story = 'content/first-story', text = `${story}/pages/010-one/text/en.md`;
+  const names = (root, body) => fs.writeFileSync(path.join(root, story, 'shared/images.yaml'), body);
+  const shared = root => fs.mkdirSync(path.join(root, story, 'shared'), { recursive: true });
+  // a value is an image folder id or none
+  let root = copy(); shared(root); names(root, 'harbour-view: harbour\n');
+  await assert.rejects(make(root), /an image folder id, such as hastings-knights-3f9a1c, or none/);
+  // a name the file does not give waits, as any placeholder does
+  root = copy(); shared(root); names(root, 'quay-at-dawn: none\n');
+  fs.appendFileSync(path.join(root, text), '\n@image harbour-view\n');
+  await make(root);
+  assert.ok(bundleOf(root).images['harbour-view'].placeholder, 'it shows a placeholder');
+  // a name that gives a folder id no folder holds stops, and two names that give each other cannot loop
+  root = copy(); shared(root); names(root, 'aa-aaaaaa: bb-bbbbbb\nbb-bbbbbb: aa-aaaaaa\n');
+  fs.appendFileSync(path.join(root, text), '\n@image aa-aaaaaa\n');
+  await assert.rejects(make(root), /unknown image "bb-bbbbbb", make its folder with kitap image/);
+  // a cover shows an image: none is no cover
+  root = copy(); shared(root); names(root, 'harbour-view: none\n');
+  edit(root, `${story}/story.yaml`, /^cover:.*$/m, '');
+  fs.appendFileSync(path.join(root, story, 'story.yaml'), '\ncover: harbour-view\n');
+  await assert.rejects(make(root), /cover: "harbour-view" is given none in shared\/images\.yaml, and a cover shows an image/);
 });

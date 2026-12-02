@@ -68,6 +68,15 @@ export const ImageFolder = z.object({ caption: Translatable, credit: Translatabl
   file: z.string().regex(/^image\.(jpe?g|png|webp|svg|gif)$/, 'image.<ext>, the original in this folder, kitap rehash writes it'),
   sha256: z.string().regex(/^[0-9a-f]{64}$/, '64 hex digits, kitap rehash writes it') }).strict();
 
+// shared/images.yaml of a story: a name its texts, markers and cards give an image, and the image folder that shows
+// it, or none for no image.
+// An image itself lives in its folder: a value here only names one, so the old form, an image written out in
+// images.yaml, is refused with the way to make a folder.
+const NAMED = 'an image folder id, such as hastings-knights-3f9a1c, or none: an image lives in its folder, kitap image <file> <name> makes one';
+const ImageFolderId = z.string({ error: NAMED })
+  .refine(v => v === 'none' || /^[a-z0-9][a-z0-9-]*-[0-9a-f]{6}$/.test(v), NAMED);
+export const ImageNames = z.record(Id, ImageFolderId);
+
 // The book's fields of page.yaml. pageSchema(engine) adds the engine's under its id.
 export const PageCore = {
   title: Translatable,
