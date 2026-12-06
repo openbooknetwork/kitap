@@ -8,6 +8,7 @@ import os from 'os';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { build, check, checkTranslation, i18n, loadEngine } from '../src/index.mjs';
+import { joinBundle } from '../src/split.mjs';
 import plain from './engines/plain.mjs';
 import yaml from 'js-yaml';
 
@@ -16,7 +17,16 @@ const quiet = () => {};
 const copy = () => { const root = fs.mkdtempSync(path.join(os.tmpdir(), 'kitap-')); fs.cpSync(EXAMPLE, root, { recursive: true }); return root; };
 const make = (root, opts = {}) => build({ root, log: quiet, engine: plain, localAssets: true, ...opts });
 const read = (root, f) => fs.readFileSync(path.join(root, f), 'utf8');
-const bundleOf = root => { const js = read(root, 'dist/first-story/story.js'); return JSON.parse(js.slice('const BUNDLE = '.length, js.lastIndexOf(';'))); };
+// the bundle a story's files make together: the core its page names, with every part of its folder merged in
+const buildOf = (root, story = 'first-story') => read(root, `dist/${story}/index.html`).match(/src="([0-9a-f]{10})\/core\.js"/)[1];
+const partsOf = (root, story = 'first-story') => {
+  const dir = path.join(root, 'dist', story, buildOf(root, story)), parts = {};
+  const run = f => new Function('KITAP_PART', `${fs.readFileSync(path.join(dir, f), 'utf8')}; return typeof BUNDLE === 'undefined' ? null : BUNDLE;`)((name, data) => { parts[name] = data; });
+  const core = run('core.js');
+  for (const f of fs.readdirSync(dir, { recursive: true }).filter(f => f.endsWith('.js') && f !== 'core.js')) run(f);
+  return { core, parts };
+};
+const bundleOf = (root, story) => { const { core, parts } = partsOf(root, story); return joinBundle(core, Object.values(parts)); };
 const edit = (root, file, from, to) => fs.writeFileSync(path.join(root, file), read(root, file).replace(from, to));
 
 test('a book builds every page in every language with the engine in its viewport', async () => {
@@ -33,7 +43,7 @@ test('a book builds every page in every language with the engine in its viewport
   assert.equal(B.ui.en.prev, 'Prev');
   assert.equal(B.ui.en.network, 'Part of the {network}');
   const html = read(root, 'dist/first-story/en/one/index.html');
-  assert.ok(html.includes('<script src="../plain.js?v=') && html.includes('<script src="../kitap.js?v='));
+  assert.ok(html.includes('<script defer src="../plain.js?v=') && html.includes('<script defer src="../kitap.js?v='));
   for (const f of [html, read(root, 'dist/en/index.html')]) assert.ok(f.includes('id="network-menu" href="https://openbooknetwork.org/"'), 'every page links the network');
   assert.ok(html.includes('<span class="place" data-thing="apple" tabindex="0">apple</span>'), 'a link in the text takes the engine\'s attribute');
   assert.ok(fs.existsSync(path.join(root, 'dist/plain.js')) && fs.existsSync(path.join(root, 'dist/kitap.js')));
@@ -331,7 +341,7 @@ test('a page with no text yet waits: it shows a placeholder line, a check and a 
   fs.rmSync(path.join(root, page, 'text'), { recursive: true });
   const lines = [];
   await build({ root, log: l => lines.push(l), engine: plain, localAssets: true });
-  assert.ok(read(root, 'dist/first-story/story.js').includes('TEXT PLACEHOLDER'), 'the page shows the placeholder line');
+  assert.ok(Object.values(bundleOf(root).pages[0].html).some(h => h.includes('TEXT PLACEHOLDER')), 'the page shows the placeholder line');
   assert.ok(lines.some(l => /warning: .*010-one waits for its text/.test(l)), 'the build says it waits');
   const said = [];
   assert.deepEqual(check({ root, story: 'first-story', engine: plain, log: l => said.push(l) }), [], 'the check passes');

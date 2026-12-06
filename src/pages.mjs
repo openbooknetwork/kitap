@@ -1,6 +1,7 @@
 // The static HTML of every page in every language, with the head tags search engines and link previews read, and
 // the files crawlers ask for: sitemaps, robots.txt, llms.txt and each story as Markdown.
 // Paths are relative to the folder a page's <base> names. URLs are absolute and come from site.yaml's url.
+import { partsFor } from './parts.mjs';
 
 // a count in the language's digits, and an interface word in the plural form the count takes
 const num = (n, ui, l) => new Intl.NumberFormat(l, { numberingSystem: ui.digits ?? 'latn', useGrouping: false }).format(n);
@@ -71,10 +72,11 @@ export function siteContext({ url, title, languages, defaultLanguage }) {
 }
 
 // Every file of one story folder: the bare and per language overviews, a page per step and language, the story as
-// Markdown per language, and with a site URL its sitemap. bundle is what story.js carries. texts and images are
+// Markdown per language, and with a site URL its sitemap. bundle is what the story's files carry together, and build
+// names their folder, the pages of a chunk and whether the engine has a base part. texts and images are
 // per page id and language: the Markdown source, and the first image the text shows. links holds each image's
 // original and og:image links, absolute or from the site root, and coverImage is the id of the story's cover.
-export function storyFiles({ shell, bundle: B, texts, firstImages, links, coverImage = null, site: siteIn, engine = null, versions }) {
+export function storyFiles({ shell, bundle: B, texts, firstImages, links, coverImage = null, site: siteIn, engine = null, versions, build }) {
   const site = { ...siteIn, title: B.site.title }, files = {}, id = B.id, langs = B.languages, def = B.defaultLanguage, pages = B.pages;
   const homeLang = l => site.langs.includes(l) ? l : site.defaultLang;
   // the Markdown file sits in the story folder, so a link from the site root goes one folder up
@@ -93,13 +95,15 @@ export function storyFiles({ shell, bundle: B, texts, firstImages, links, coverI
   const page = ({ lang, base, route, headHtml, text, cur }) => {
     const L = f => pick(f, lang, def);
     let html = fill(shell, '<html lang="en">', `<html lang="${lang}" dir="${B.ui[lang].dir}">`);
-    html = fill(html, '<!--__HEAD__-->', headHtml);
+    // the page's own parts download beside the core and kitap.js, and the app runs them from the browser's copies
+    const needs = route ? partsFor(route.lang, cur, build.chunk) : [];
+    html = fill(html, '<!--__HEAD__-->', [headHtml, ...needs.map(n => `<link rel="preload" as="script" href="${build.id}/${n}.js">`)].join('\n'));
     html = fill(html, '<a class="back" id="back" href="../"><span id="back-label"></span></a>', `<a class="back" id="back" href="../${homeLang(lang)}/"><span id="back-label">${esc(L(B.site.title))}</span></a>`);
     html = fill(html, '<h1 id="title"></h1>', `<h1 id="title">${esc(L(B.title))}</h1>`);
     html = fill(html, '<nav class="pages" id="nav"></nav>', `<nav class="pages" id="nav">${nav(lang, cur)}</nav>`);
     html = fill(html, '<div class="text" id="story"></div>', `<div class="text" id="story">${text}</div>`);
-    html = fill(html, 'const ROUTE = null;', `const ROUTE = ${scriptJson(route)};`);
-    html = fill(html, 'src="story.js"', `src="story.js?v=${versions.story}"`);
+    html = fill(html, 'const ROUTE = null; const KITAP_BUILD = null;', `const ROUTE = ${scriptJson(route)}; const KITAP_BUILD = ${scriptJson(build)};`);
+    html = fill(html, 'src="core.js"', `src="${build.id}/core.js"`);
     if (engine && html.includes(`src="../${engine}.js"`)) html = fill(html, `src="../${engine}.js"`, `src="../${engine}.js?v=${versions.engine}"`);
     return fill(html, 'src="../kitap.js"', `src="../kitap.js?v=${versions.app}"`);
   };

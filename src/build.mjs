@@ -14,6 +14,9 @@ import { loadCatalogues, translator, flatten, unflatten } from './i18n.mjs';
 import { esc, ordinals, PLACE, siteContext, storyFiles, siteFiles } from './pages.mjs';
 import { libraryItems, storyFolders, isImage, isBattle, isZone } from './folders.mjs';
 import { writeVendor } from './vendor.mjs';
+import { CHUNK, splitBundle, checkSplit, partFiles } from './split.mjs';
+import { chunkOf, chunkParts, langPart } from './parts.mjs';
+import zlib from 'zlib';
 import { hash, listDirs, idOf } from './util.mjs';
 import { sha256, imageKeys } from './image.mjs';
 import { storyTree, checkStore } from './store.mjs';
@@ -26,12 +29,18 @@ const REPO = JSON.parse(fs.readFileSync(path.join(PKG, 'package.json'), 'utf8'))
 const COMMON = fs.readFileSync(path.join(PKG, 'src', 'common.js'), 'utf8').replace('/*__REPO__*/', REPO);
 // the story page shell, and the script every story page shares as dist/kitap.js
 const APP = fs.readFileSync(path.join(PKG, 'src', 'app.html'), 'utf8');
-const APP_JS = COMMON + '\n' + fs.readFileSync(path.join(PKG, 'src', 'app.js'), 'utf8');
+// parts.mjs is a module for the build and the tests, and plain script in the page
+const PARTS_JS = fs.readFileSync(path.join(PKG, 'src', 'parts.mjs'), 'utf8').replace(/^export /gm, '');
+const APP_JS = COMMON + '\n' + PARTS_JS + '\n' + fs.readFileSync(path.join(PKG, 'src', 'app.js'), 'utf8');
+// The most a reader downloads before a story page's text and buttons work, in bytes of gzip: the page, kitap.js, the
+// core, the language's file and the page's chunk. A page over it is a warning, and with --strict it stops the build.
+export const READY_BUDGET = 250_000;
+const gzipSize = text => zlib.gzipSync(text).length;
 const INDEX = fs.readFileSync(path.join(PKG, 'src', 'index.html'), 'utf8').replace('/*__COMMON__*/', COMMON);
 // a script's version in its URL, so a browser holding the last release's copy fetches the new one
 const version = text => hash(text).slice(0, 10);
 // the shape of the main page card kept in the cache. A card of another shape counts as no cache.
-const CARD_FORMAT = 9;
+const CARD_FORMAT = 10;
 // Cache files are written whole and renamed into place, so a build running at the same time reads the old file or
 // the new one. A file that is missing or does not parse counts as no cache.
 const readCache = file => { try { return JSON.parse(fs.readFileSync(file, 'utf8')); } catch { return null; } };
@@ -326,7 +335,7 @@ function readContent(p, storyDir, engine, onProblem = null) {
   // --- pages ---
   const figure = (id, lang) => {
     const im = images[id];
-    return `<figure><img src="${esc(im.src)}" alt="${esc(im.caption[lang])}" data-img="${esc(id)}"><figcaption>${esc(im.caption[lang])}<small dir="auto">${esc(im.credit[lang])}</small></figcaption></figure>`;
+    return `<figure><img loading="lazy" src="${esc(im.src)}" alt="${esc(im.caption[lang])}" data-img="${esc(id)}"><figcaption>${esc(im.caption[lang])}<small dir="auto">${esc(im.credit[lang])}</small></figcaption></figure>`;
   };
   // per page and language: the Markdown source, and the first image the text shows, for the static pages
   function readPage(dir, s) {
@@ -438,7 +447,7 @@ function readContent(p, storyDir, engine, onProblem = null) {
     fail(where, `${pages[i].dir} starts ${pages[i].when.from}, before ${prev.dir} which starts ${prev.when.from}; ${moved ? `renumber ${moved} to move it` : 'fix the folder numbers or the when fields'}`);
   });
   return { story, langs, defaultLang, T, entries, translations: report, tree, images, icons, pages, texts, firstImages, warnings: [...warnings, ...(fin.warnings ?? [])], unlinked, fallbacks: storyScope.fallbacks,
-    imageFolders: Object.values(folderImages), shippedImages: shipped, waitingImages: waits, waitingTexts: [...waitingTexts].map(([id, at]) => ({ id, at })), coverImage, coverDarkImage, engine: E, folders: fin.folders ?? [], state: E, pageTexts };
+    imageFolders: Object.values(folderImages), shippedImages: shipped, engineImages: fin.images ?? [], waitingImages: waits, waitingTexts: [...waitingTexts].map(([id, at]) => ({ id, at })), coverImage, coverDarkImage, engine: E, folders: fin.folders ?? [], state: E, pageTexts };
 }
 
 // The objects a story links to: its images with their keys and where their originals are, the engine's objects in
@@ -454,7 +463,7 @@ function buildStory(p, storyDir, site, engine) {
   const { log, root } = p;
   const where = p.rel(storyDir);
   const content = readContent(p, storyDir, engine);
-  const { story, langs, defaultLang, T, entries, translations, tree, images, icons, pages, texts, firstImages, warnings, imageFolders, shippedImages, waitingImages, coverImage, coverDarkImage, folders, fallbacks, pageTexts } = content;
+  const { story, langs, defaultLang, T, entries, translations, tree, images, icons, pages, texts, firstImages, warnings, imageFolders, shippedImages, engineImages, waitingImages, coverImage, coverDarkImage, folders, fallbacks, pageTexts } = content;
   for (const w of warnings) log(`  warning: ${w}`);
   const ui = uiFor(langs, root, engine);
   const { tr: siteT } = translator({ langs, defaultLang: site.default_language ?? defaultLang, catalogues: loadCatalogues(path.join(root, 'i18n'), langs, p.loadYaml), where: 'i18n', fail });
@@ -511,13 +520,38 @@ function buildStory(p, storyDir, site, engine) {
   const familyCssDark = Object.entries(families).map(([f, c]) => `--z-${f}:${c.color_dark ?? c.color};`).join('');
   const shell = site.shell.replace('/*__FAMILY_CSS__*/', () => familyCss).replaceAll('/*__FAMILY_CSS_DARK__*/', () => familyCssDark)
     .replace('/*__THEMES_CSS__*/', () => themeCss(site.themes, bundle.defaultTheme));
-  const storyJs = `const BUNDLE = ${JSON.stringify(bundle)};\n`;
-  writeFile(path.join(out, 'story.js'), storyJs);
+  // --- the bundle's files: a core, a file per language and chunks of pages, in a folder named by their hash ---
+  // an image only page texts show has its caption in those pages' chunks; one the engine or the cover shows, in the core's
+  const fixed = new Set([...engineImages, coverImage, coverDarkImage].filter(Boolean)), shown = {};
+  pages.forEach((pg, i) => { for (const l of langs) for (const m of (texts[pg.id]?.[l] ?? '').matchAll(/^@image\s+(\S+)\s*$/gm)) if (!fixed.has(m[1])) (shown[m[1]] ??= []).push(i); });
+  const split = splitBundle(bundle, { size: CHUNK, deferred: eb.deferred ?? [], shown });
+  if (p.strict) checkSplit(bundle, split);
+  const parts = partFiles(split, hash);
+  for (const [f, text] of Object.entries(parts.files)) writeFile(path.join(out, parts.id, f), text);
   // a placeholder's picture is its own link, and it is no picture for a link preview
   const links = Object.fromEntries([...shippedImages.map(f => [f.id, f.links]), ...waitingImages.map(w => [w.id, { original: images[w.id].src, og: null }])]);
-  const files = storyFiles({ shell, bundle, texts, firstImages, links, coverImage, site: site.context, engine: engine.id, versions: { story: version(storyJs), app: version(APP_JS), engine: site.engineVersion } });
+  const files = storyFiles({ shell, bundle, texts, firstImages, links, coverImage, site: site.context, engine: engine.id,
+    versions: { app: version(APP_JS), engine: site.engineVersion }, build: { id: parts.id, chunk: CHUNK, base: split.parts.has('base') } });
   for (const [f, text] of Object.entries(files)) writeFile(path.join(out, f), text);
-  log(`  wrote dist/${story.id}/ (story.js ${(Buffer.byteLength(storyJs) / 1e6).toFixed(1)} MB, ${pages.length} pages in ${langs.join('/')})`);
+  const total = Object.values(parts.files).reduce((n, text) => n + Buffer.byteLength(text), 0);
+  log(`  wrote dist/${story.id}/ (${Object.keys(parts.files).length} bundle files in ${parts.id}/, ${(total / 1e6).toFixed(1)} MB, ${pages.length} pages in ${langs.join('/')})`);
+  // the budget: what each page needs before its text and buttons work, in the language that needs the most
+  const fixedSize = gzipSize(APP_JS) + parts.sizes.core;
+  const over = pages.map((pg, i) => {
+    const sizes = langs.map(l => {
+      const [chunk, chunkText] = chunkParts(chunkOf(i, CHUNK), l);
+      const own = { page: gzipSize(files[`${l}/${pg.id}/index.html`]), language: parts.sizes[langPart(l)], chunk: parts.sizes[chunk], 'chunk text': parts.sizes[chunkText] };
+      return { lang: l, own, total: fixedSize + Object.values(own).reduce((a, b) => a + b, 0) };
+    });
+    return { id: pg.id, ...sizes.reduce((a, b) => b.total > a.total ? b : a) };
+  }).filter(x => x.total > READY_BUDGET).sort((a, b) => b.total - a.total);
+  const kb = n => `${Math.round(n / 1000)} KB`;
+  const heavy = x => { const all = { 'kitap.js': gzipSize(APP_JS), core: parts.sizes.core, ...x.own }, [name, size] = Object.entries(all).reduce((a, b) => b[1] > a[1] ? b : a); return `${x.id} needs ${kb(x.total)} in ${x.lang} before its text works, its heaviest file is the ${name} at ${kb(size)}`; };
+  if (over.length) {
+    const line = `${over.length} of ${pages.length} pages are over the budget of ${kb(READY_BUDGET)}: ${over.slice(0, 3).map(heavy).join('; ')}`;
+    if (p.strict) fail(where, line);
+    log(`  warning: ${line}`);
+  }
 
   // translation coverage per catalogue and language, and with --strict a gap stops the build
   const covered = (label, lang, total, missing, at, extra = '') => {
@@ -783,9 +817,16 @@ export function buildPages({ root = process.cwd(), log = console.log, strict = f
   const { paths: vendorPaths, imports } = writeVendor(p.dist, e);
   // a module engine imports its libraries through an import map of the vendored copies, from the story folder
   const importMap = Object.keys(imports).length ? `<script type="importmap">${JSON.stringify({ imports: Object.fromEntries(Object.entries(imports).map(([k, v]) => [k, `../${v}`])) })}</script>` : '';
-  const tags = [importMap, ...vendorPaths.map(f => `<script src="../${f}"></script>`), ...(e.client?.styles ? [`<link rel="stylesheet" href="../${e.id}.css">`] : [])].filter(Boolean);
-  const engineTag = engineJs ? `<script${e.client?.module ? ' type="module"' : ''} src="../${e.id}.js"></script>\n` : '';
-  site.shell = APP.replace('<!--__SCRIPTS__-->', tags.join('\n')).replace('<script src="../kitap.js"></script>', `${engineTag}<script src="../kitap.js"></script>`);
+  // Every script waits for the page with defer, in the order it runs today. An engine whose client says late: true
+  // has its libraries and its script out of the page: kitap.js adds them once the page has loaded.
+  const late = !!e.client?.late, kind = e.client?.module ? ' type="module"' : ' defer';
+  const tags = [importMap, ...(late ? [] : vendorPaths.map(f => `<script defer src="../${f}"></script>`)), ...(e.client?.styles ? [`<link rel="stylesheet" href="../${e.id}.css">`] : [])].filter(Boolean);
+  // a module engine comes after kitap.js, as it ran before: the page's buttons do not wait for the engine's imports
+  const engineTag = engineJs && !late ? `<script${kind} src="../${e.id}.js"></script>` : '', first = e.client?.module ? '' : `${engineTag}\n`, last = e.client?.module ? `\n${engineTag}` : '';
+  const lateScripts = late ? [...vendorPaths.map(f => ({ src: `../${f}` })), ...(engineJs ? [{ src: `../${e.id}.js?v=${site.engineVersion}`, module: !!e.client?.module }] : [])] : [];
+  const mark = (html, from, to) => { if (!html.includes(from)) throw new Error(`app.html has no ${from}`); return html.replace(from, () => to); };
+  site.shell = mark(mark(mark(APP, '<!--__SCRIPTS__-->', tags.join('\n')), 'const KITAP_LATE = [];', `const KITAP_LATE = ${JSON.stringify(lateScripts)};`),
+    '<script defer src="../kitap.js"></script>', `${first}<script defer src="../kitap.js"></script>${last}`);
   writeFile(path.join(p.dist, 'kitap.js'), APP_JS);
   if (engineJs) writeFile(path.join(p.dist, `${e.id}.js`), engineJs);
   if (e.client?.styles) writeFile(path.join(p.dist, `${e.id}.css`), fs.readFileSync(e.client.styles instanceof URL ? fileURLToPath(e.client.styles) : e.client.styles, 'utf8'));

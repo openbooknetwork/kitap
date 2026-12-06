@@ -1,6 +1,8 @@
-// The story page. The build writes this file after common.js into dist/kitap.js. The page defines ROUTE, the
-// language and page its URL names, and story.js defines BUNDLE. The engine's script, loaded before this one, sets
-// window.KITAP_ENGINE, which the shell mounts into the viewport with a host object once the page is drawn.
+// The story page. The build writes this file after common.js and parts.mjs into dist/kitap.js. The page defines
+// ROUTE, the language and page its URL names, and KITAP_BUILD, the folder of the story's bundle files. That folder's
+// core.js defines BUNDLE, the story with no page's text, and this script loads the rest in parts: the language's
+// file, and the pages in chunks. The engine's script sets window.KITAP_ENGINE, which the shell mounts into the
+// viewport with a host object once the page is drawn.
 
 // ---------- state ----------
 const B = BUNDLE;
@@ -9,7 +11,8 @@ const PAGES = B.pages;
 const ENGINE = B.engine;
 // cur -1 is the overview: the story's title, span and summary, with the viewport as the engine opens it
 let cur = -1;
-const OVERVIEW = { id: null, overview: true, date: B.span, title: B.title, html: {}, sources: {}, credits: {}, card: null, [ENGINE]: B[ENGINE]?.overview ?? null };
+// its title and span are texts, which come with the language's file, so they are read when asked for
+const OVERVIEW = { id: null, overview: true, get date() { return B.span; }, get title() { return B.title; }, html: {}, sources: {}, credits: {}, card: null, [ENGINE]: B[ENGINE]?.overview ?? null };
 const here = () => cur < 0 ? OVERVIEW : PAGES[cur];
 let lang = preferredLang(B.languages, B.defaultLanguage);
 let palette = pref('palette', B.themes.map(t => t.id), B.defaultTheme);
@@ -24,9 +27,53 @@ const L = field => pick(field, lang, B.defaultLanguage);
 // ---------- routing: <lang>/<page>/ and the overview <lang>/ under the story folder ----------
 const pageIndex = id => PAGES.findIndex(p => p.id === id);
 const pageLink = i => i < 0 ? folder(lang) : folder(lang, PAGES[i].id);
-const writeRoute = push => setRoute(cur < 0 ? [lang] : [lang, PAGES[cur].id], push);
+// the route names the language and page asked for last, which are on the screen once their parts have merged
+const writeRoute = push => setRoute(S.want.cur < 0 ? [S.want.lang] : [S.want.lang, PAGES[S.want.cur].id], push);
 // the page the URL names; the bare story folder has no ROUTE and opens the overview in the reader's language
 if (ROUTE) { lang = ROUTE.lang; if (ROUTE.page) cur = pageIndex(ROUTE.page); }
+
+// ---------- the bundle's parts ----------
+// The core is BUNDLE. Every other part is a script in the build's folder that hands its data to KITAP_PART, which
+// merges it into the bundle. S holds what is shown, what the reader asked for last, and which parts have merged:
+// lang and cur are the shown state, and they change when a page is drawn.
+const S = partState({ lang, cur, size: KITAP_BUILD.chunk, count: PAGES.length });
+// what does not belong before the load event: the files fetched ahead, the engine's late scripts, the next story
+const afterLoad = f => document.readyState === 'complete' ? setTimeout(f) : addEventListener('load', () => setTimeout(f), { once: true });
+const partWaits = [];
+function loadPart(name){
+  const s = document.createElement('script'); s.src = `${KITAP_BUILD.id}/${name}.js`;
+  s.onerror = () => { s.remove(); partLost(name); };
+  document.head.appendChild(s);
+}
+// does what a step of the state asks for
+function act(r){
+  for (const n of r.load) loadPart(n);
+  // a file fetched ahead is asked for once the page has loaded, unless a page needed it sooner
+  if (r.ahead.length) afterLoad(() => act(partStep(S, { type: 'load', names: r.ahead })));
+  if (r.draw) draw(r.draw);
+  document.body.classList.toggle('waiting', booted && r.waiting);
+}
+window.KITAP_PART = (name, data) => {
+  mergePart(B, data);
+  const r = partStep(S, { type: 'part', name });
+  if (!booted && S.have.has(langPart(lang))) boot();
+  act(r);
+  for (let i = partWaits.length - 1; i >= 0; i--) if (partWaits[i][0] === name) partWaits.splice(i, 1)[0][1]();
+};
+// A part that did not load. A release takes the last one's files away, so a page opened before it may ask for a file
+// that is gone: the page reloads once at the address asked for, and a flag keeps it from reloading again. A file
+// fetched ahead is let go, and asked for again when a page needs it.
+function partLost(name){
+  const awaited = partWaits.some(w => w[0] === name), r = partStep(S, { type: 'fail', name });
+  if (!r.lost && !awaited) return;
+  const key = `kitap-reload:${B.id}:${KITAP_BUILD.id}`;
+  let again = false;
+  try { again = navigator.onLine !== false && !sessionStorage.getItem(key); if (again) sessionStorage.setItem(key, '1'); } catch {}
+  if (again) { location.reload(); return; }
+  // the page on the screen stays, with its own address
+  if (r.lost && booted) { writeRoute(false); markCurrent(); $('lang').value = lang; }
+  act(r);
+}
 const css = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
 // a family's colour token, as the build wrote it for every family the engine's bundle names
 const colorVar = family => family ? `--z-${family}` : '--accent';
@@ -38,7 +85,10 @@ const phone = matchMedia('(max-width:900px)');
 function openImage(id){
   const im = B.images[id];
   $('lb-img').src = im.src; $('lb-img').alt = L(im.caption);
-  $('lb-cap').innerHTML = `${esc(L(im.caption))}<small dir="auto">${esc(L(im.credit))}</small>`;
+  // an image of a page whose texts have not merged yet takes the caption the page's own HTML shows under it
+  const shown = [...story.querySelectorAll('[data-img]')].find(e => e.dataset.img === id)?.closest('figure')?.querySelector('figcaption');
+  $('lb-cap').innerHTML = im.caption || !shown ? `${esc(L(im.caption))}<small dir="auto">${esc(L(im.credit))}</small>` : shown.innerHTML;
+  if (!im.caption && shown) $('lb-img').alt = shown.firstChild?.textContent ?? '';
   $('lightbox').hidden = false; $('lb-close').focus();
 }
 function closeImage(){ $('lightbox').hidden = true; }
@@ -190,9 +240,14 @@ function placeChain(){
     : `<a class="start" href="${href}">${esc(before)}${title}${esc(after ?? '')} ${ICONS['chevron-right']}</a>`;
   story.appendChild(chain);
 }
-function renderStory(p){
+// keep leaves in place the text the page's own HTML came with, and does not scroll it
+function renderStory(p, keep = false){
   renderWhere(p);
-  if (p === OVERVIEW) {
+  if (keep) {
+    // the links to the pages beside this one are for a reader without the script, as is a date with nothing in it
+    story.querySelector('.steps')?.remove();
+    const d = story.querySelector('.date'); if (d && !d.textContent) d.remove();
+  } else if (p === OVERVIEW) {
     story.innerHTML = `<div class="date">${esc(L(B.span))}</div><h2>${esc(L(B.title))}</h2>${B.summary ? `<p>${esc(L(B.summary))}</p>` : ''}`
       + `<p><a class="start" href="${esc(pageLink(0))}" data-page="0">${esc(T().start)} ${ICONS['chevron-right']}</a></p>`;
     document.title = L(B.title);
@@ -204,34 +259,63 @@ function renderStory(p){
   story.querySelector('h2').after(extra);
   placeChain();
   renderCredits(p);
-  story.scrollTop = 0;
+  if (!keep) story.scrollTop = 0;
   legend.hidden = true; $('legend-btn').hidden = true; // the engine fills the legend and shows the button for a page that has one
   renderPeek();
   $('stepno').textContent = cur < 0 ? '' : `${num(cur + 1, T(), lang)} / ${num(PAGES.length, T(), lang)}`;
   $('prev').disabled = cur < 0; $('next').disabled = cur === PAGES.length - 1;
 }
+// A request for a page, a language or both. The route and the contents list follow at once. The page is drawn when
+// its parts have merged, which inside a loaded chunk is now.
 // reveal centres the current page in the contents; a click in the contents itself leaves the scroll alone
-function go(i, fromRoute, reveal = true){ cur = i; peekOn = true; closeImage(); setTab('map'); document.body.classList.remove('legend-open'); renderNav(); if (reveal) revealCurrent(); renderStory(here()); V.show?.(here(), false); if (!fromRoute) writeRoute(true); }
+let revealNext = true;
+function ask(change, { fromRoute = false, reveal = true, push = true } = {}){
+  if (!booted) return;
+  revealNext = reveal;
+  const r = partStep(S, { type: 'ask', ...change });
+  if (!fromRoute) writeRoute(push);
+  if (!r.draw) markCurrent();
+  act(r);
+  // the page on the screen, asked for again, is drawn again from its top
+  if (!r.draw && !r.waiting && S.whole && change.cur != null) draw({ lang, cur, first: false, again: true });
+}
+const go = (i, fromRoute, reveal = true) => ask({ cur: i }, { fromRoute, reveal });
+// the contents list marks the page asked for before it is drawn
+function markCurrent(){
+  for (const a of navEl.querySelectorAll('.pg')) { if (Number(a.dataset.page) === S.want.cur) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); }
+}
+// Draws the state the parts have merged for. first is the page the reader opened becoming whole: its text is on the
+// screen already, so only what the parts bring is added.
+function draw(d){
+  if (d.first) { renderCredits(here()); if (engineHere && !mounted) mountNow(); return; }
+  const turned = d.again || d.cur !== cur, spoke = d.lang !== lang;
+  lang = d.lang; cur = d.cur;
+  if (spoke) renderChrome();
+  if (turned) { peekOn = true; closeImage(); setTab('map'); document.body.classList.remove('legend-open'); }
+  renderNav(); if (turned && revealNext) revealCurrent();
+  renderStory(here());
+  if (engineHere && !mounted) mountNow();
+  else { if (spoke) V.lang?.(lang); if (turned) V.show?.(here(), false); }
+}
 function revealCurrent(){
   const b = navEl.querySelector('.pg[aria-current="page"]'); if (!b) return;
   const n = navEl.getBoundingClientRect(), r = b.getBoundingClientRect();
   navEl.scrollTo({ top: navEl.scrollTop + r.top - n.top - (n.height - r.height) / 2, left: navEl.scrollLeft + r.left - n.left - (n.width - r.width) / 2, behavior: reduced ? 'auto' : 'smooth' });
 }
-function setLang(l, fromRoute){
-  lang = l; savePref('lang', l);
-  renderChrome(); renderNav(); renderStory(here()); V.lang?.(l); if (!fromRoute) writeRoute(false);
-}
+function setLang(l, fromRoute){ savePref('lang', l); ask({ lang: l }, { fromRoute, push: false }); }
 function setPalette(id){ palette = id; applyPalette(id); $('theme').value = id; V.theme?.(); }
 // the back and forward buttons: the path names a language and a page, or a language alone for the overview
 addEventListener('popstate', () => {
-  const [l, page] = pathParts(), i = page ? pageIndex(page) : -1;
-  if (B.languages.includes(l) && l !== lang) setLang(l, true);
-  if (i !== cur && (i >= 0 || !page)) go(i, true);
+  const [l, page] = pathParts(), i = page ? pageIndex(page) : -1, change = {};
+  if (B.languages.includes(l) && l !== S.want.lang) { change.lang = l; savePref('lang', l); }
+  if (i !== S.want.cur && (i >= 0 || !page)) change.cur = i;
+  if (Object.keys(change).length) ask(change, { fromRoute: true });
 });
 // links to a page step to it in place; a modified click opens the link as the browser does
 document.addEventListener('click', e => {
   const a = e.target.closest('a[data-page]');
-  if (!a || e.button || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+  // before the language's file has merged, a link is a plain link to its page
+  if (!booted || !a || e.button || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
   e.preventDefault(); const inNav = !!a.closest('#nav'); if (inNav) closeSheet(); go(Number(a.dataset.page), false, !inNav);
 });
 $('contents').onclick = openSheet;
@@ -251,7 +335,7 @@ $('othersrc').onclick = () => showCredits($('othercredits').hidden, 'othersrc');
 // the assistants of site.yaml, each opened in a new tab with the page's text as the prompt; the reader's own account answers
 const ASSISTANTS = { chatgpt: { name: 'ChatGPT', url: q => `https://chatgpt.com/?q=${q}` }, claude: { name: 'Claude', url: q => `https://claude.ai/new?q=${q}` } };
 function askPrompt(p){
-  const d = document.createElement('div'); d.innerHTML = p === OVERVIEW ? `<p>${esc(L(B.summary))}</p>` : p.html[lang];
+  const d = document.createElement('div'); d.innerHTML = p === OVERVIEW ? `<p>${esc(L(B.summary))}</p>` : p.html?.[lang] ?? '';
   d.querySelectorAll('figure').forEach(f => f.remove()); // the prose only, without the image captions and credits
   const text = d.textContent.replace(/\s+/g, ' ').trim().slice(0, 2500);
   return `${T().ask_prompt.replace('{title}', L(p.title)).replace('{url}', location.href)}\n\n${text}`;
@@ -270,11 +354,12 @@ document.addEventListener('click', e => { const t = e.target.closest('[data-img]
 document.addEventListener('keydown', e => {
   if (e.key === 'Enter' && e.target.matches('[data-img]')) openImage(e.target.dataset.img);
   if (e.key === 'Escape') { closeImage(); V.escape?.(); closeSheet(); showCredits(false); showSettings(false); }
-  if (e.target.closest?.('input,textarea,select')) return;
+  if (!booted || e.target.closest?.('input,textarea,select')) return;
   if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
     e.preventDefault(); // at either end the key does nothing, rather than scrolling the page or the viewport
     const step = (e.key === 'ArrowRight') === (T().dir !== 'rtl') ? 1 : -1; // right to left text reads forward to the left
-    if (cur + step >= -1 && cur + step < PAGES.length) go(cur + step);
+    // a step counts from the page asked for last, so two quick steps go two pages
+    if (S.want.cur + step >= -1 && S.want.cur + step < PAGES.length) go(S.want.cur + step);
   }
 });
 // pointing at a place the text links, or tabbing to it, shows it in the viewport. A phone shows the text or the
@@ -290,25 +375,44 @@ $('lightbox').addEventListener('click', e => { if (e.target.id === 'lightbox') c
 $('lang').onchange = e => setLang(e.target.value);
 $('theme').onchange = e => setPalette(e.target.value);
 $('mode').onchange = e => { mode = e.target.value; applyMode(mode); };
-$('prev').onclick = () => go(cur - 1);
-$('next').onclick = () => go(cur + 1);
+$('prev').onclick = () => { if (S.want.cur >= 0) go(S.want.cur - 1); };
+$('next').onclick = () => { if (S.want.cur < PAGES.length - 1) go(S.want.cur + 1); };
 matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => V.theme?.());
 new MutationObserver(() => V.theme?.()).observe(document.documentElement, { attributes:true, attributeFilter:['data-theme'] });
 
 // ---------- the engine ----------
 // What the engine's client gets: the bundle, the elements it owns inside the stage, the current page and language,
 // and the shell's helpers, showText(el) among them. It returns the calls the shell makes as the reader moves:
-// show(page, first), lang(l), theme(), resize(), escape(), point(id, on) and highlight(kind, id).
+// show(page, first), lang(l), theme(), resize(), escape(), point(id, on) and highlight(kind, id). here() is the page
+// on the screen with all of its fields, in the language on the screen, also while another page is on its way.
 const host = {
   B, engine: ENGINE, el: { map: $('map'), legend, story, label: $('hl-label'), view: $('view'), tools: document.querySelector('.maptools'), legendButton: $('legend-btn'), extra },
   here, isOverview: () => cur < 0, lang: () => lang, L, T, css, colorVar, esc, $, pref, savePref, reduced, canHover, phone, padding: fitPadding, openImage, closeImage, placeId, showText,
   // the line beside the story's title that says how the picture is used: an engine's own words, or the hint string
   lead: text => { $('hint').textContent = text ?? T().hint; },
+  // a promise for a part of the bundle by its name, such as the engine's own "base", kept once it has merged
+  part: name => new Promise(done => { if (S.have.has(name)) return done(); partWaits.push([name, done]); act(partStep(S, { type: 'load', names: [name] })); }),
 };
-let V = {};
-renderChrome(); renderNav(); renderStory(here());
-// a classic engine script has set KITAP_ENGINE already; a module one sets it after this script and says so
-const mount = () => { V = window.KITAP_ENGINE(host); V.show?.(here(), true); };
-{ const s = document.createElement('script'); s.src = '../follows.js'; s.onload = () => { CHAIN = window.KITAP_FOLLOWS?.[B.id] ?? null; placeChain(); }; document.head.appendChild(s); }
+let V = {}, booted = false, engineHere = false, mounted = false;
+// The page starts once its language's file has merged: from here the page buttons, the keys and the contents work.
+// The text of a page's own HTML is in the language of its address, and it stays as it came.
+function boot(){
+  booted = true;
+  renderChrome(); renderNav(); renderStory(here(), !!ROUTE && cur >= 0);
+  performance.mark?.('ready');
+  writeRoute(false);
+}
+// The engine mounts when it is here and the page on the screen has all its fields, whichever comes last. A classic
+// engine script in the page has set KITAP_ENGINE already; a module one sets it after this script and says so.
+const mountNow = () => { mounted = true; V = window.KITAP_ENGINE(host); V.show?.(here(), true); };
+const mount = () => { if (engineHere) return; engineHere = true; if (S.whole) mountNow(); };
 if (window.KITAP_ENGINE) mount(); else addEventListener('kitap-engine', mount, { once: true });
-writeRoute(false);
+afterLoad(() => {
+  const follows = document.createElement('script'); follows.src = '../follows.js'; follows.onload = () => { CHAIN = window.KITAP_FOLLOWS?.[B.id] ?? null; if (booted) placeChain(); }; document.head.appendChild(follows);
+  // an engine that starts late: its part of the bundle, its libraries and its own script, which run in their order
+  if (KITAP_BUILD.base) host.part('base');
+  let last = null;
+  for (const x of KITAP_LATE) { last = document.createElement('script'); if (x.module) last.type = 'module'; last.async = false; last.src = x.src; document.head.appendChild(last); }
+  last?.addEventListener('load', () => { if (window.KITAP_ENGINE) mount(); });
+});
+act(partStep(S, { type: 'start' }));

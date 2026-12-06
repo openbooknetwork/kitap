@@ -4,8 +4,11 @@
 import { resolve } from './routes.mjs';
 
 const CACHE = 'public, max-age=600';
-// a folder of dist/vendor/ names its package's version, so its files never change
-const cacheFor = key => /^vendor\/[^/]+@[^/]+\//.test(key) ? 'public, max-age=31536000, immutable' : CACHE;
+const FOR_GOOD = 'public, max-age=31536000, immutable';
+// A folder of dist/vendor/ names its package's version, and a story's bundle files sit in a folder named by their
+// hash, so neither ever changes at its address. A page keeps the ten minutes: it names the folder of the day.
+const BUNDLE_FILE = /^[^/]+\/[0-9a-f]{10}\/(core|base|lang\/[^/]+|chunk\/[^/]+)\.js$/;
+export const cacheFor = key => /^vendor\/[^/]+@[^/]+\//.test(key) || BUNDLE_FILE.test(key) ? FOR_GOOD : CACHE;
 
 // The answer to a request's URL from the bucket, with the object's Content-Type and ETag.
 async function answer(bucket, url) {
