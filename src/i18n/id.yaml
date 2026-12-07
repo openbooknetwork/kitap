@@ -50,7 +50,7 @@ all_levels: "Semua tingkat"
 glossary: Glosarium
 glossary_terms: Istilah
 glossary_entry: Entri
-glossary_appears: Muncul di
+glossary_appears: Pertama muncul di
 levels:
   beginner: "Pemula"
   intermediate: "Menengah"

@@ -50,7 +50,7 @@ all_levels: All levels
 glossary: Glossary
 glossary_terms: Terms
 glossary_entry: Entry
-glossary_appears: Appears on
+glossary_appears: First appears on
 levels:
   beginner: Beginner
   intermediate: Intermediate

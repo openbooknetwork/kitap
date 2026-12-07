@@ -50,7 +50,7 @@ all_levels: "ทุกระดับ"
 glossary: อภิธานศัพท์
 glossary_terms: คำศัพท์
 glossary_entry: รายการ
-glossary_appears: ปรากฏใน
+glossary_appears: ปรากฏครั้งแรกใน
 levels:
   beginner: "เริ่มต้น"
   intermediate: "ปานกลาง"

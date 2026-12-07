@@ -50,7 +50,7 @@ all_levels: "Tutti i livelli"
 glossary: Glossario
 glossary_terms: Termini
 glossary_entry: Voce
-glossary_appears: Compare in
+glossary_appears: Compare per la prima volta in
 levels:
   beginner: "Principiante"
   intermediate: "Intermedio"

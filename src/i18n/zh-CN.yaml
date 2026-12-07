@@ -50,7 +50,7 @@ all_levels: "所有级别"
 glossary: 术语表
 glossary_terms: 术语
 glossary_entry: 条目
-glossary_appears: 出现于
+glossary_appears: 首次出现于
 levels:
   beginner: "初级"
   intermediate: "中级"

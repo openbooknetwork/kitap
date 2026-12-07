@@ -50,7 +50,7 @@ all_levels: "모든 수준"
 glossary: 용어집
 glossary_terms: 용어
 glossary_entry: 항목
-glossary_appears: 나오는 쪽
+glossary_appears: 처음 나오는 쪽
 levels:
   beginner: "초급"
   intermediate: "중급"

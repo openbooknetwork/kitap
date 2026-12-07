@@ -50,7 +50,7 @@ all_levels: "すべてのレベル"
 glossary: 用語集
 glossary_terms: 用語
 glossary_entry: 項目
-glossary_appears: 登場するページ
+glossary_appears: 最初に登場するページ
 levels:
   beginner: "初級"
   intermediate: "中級"

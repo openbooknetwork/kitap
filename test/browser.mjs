@@ -25,7 +25,7 @@ async function site(engine, glossary = false) {
   // two glossary entries: the first page binds one under two words, the second page the other
   if (glossary) {
     const write = (f, text) => { fs.mkdirSync(path.dirname(path.join(root, f)), { recursive: true }); fs.writeFileSync(path.join(root, f), text); };
-    write('content/first-story/pages/010-one/text/en.md', 'The [apple](@apple) is red. A [pippin](#apple-kind) is one, and [pippins](#apple-kind) keep well.\n');
+    write('content/first-story/pages/010-one/text/en.md', 'The [apple](@apple) is red. A [pippin](#apple-kind) is one, and pippins keep well.\n');
     write('content/first-story/pages/020-two/text/en.md', 'A second page, with a [cart](#cart).\n');
     write('content/shared/glossary/apple-kind/entry.yaml', 'title: Pippin\nsources: ["A book of apples."]\n');
     write('content/shared/glossary/apple-kind/text/en.md', 'An apple grown from a pip.\n');
@@ -226,11 +226,10 @@ try {
     await b.until(shown('#entry'), 'the entry');
     assert.equal(await b.ev(H2('#entry')), 'Pippin');
     assert.match(await b.ev(`document.getElementById('entry-text').textContent`), /An apple grown from a pip\..*A book of apples\./s);
-    assert.equal(await b.ev(`document.querySelectorAll('#story a.term[aria-expanded="true"]').length`), 2, 'both words of the entry are marked');
+    assert.equal(await b.ev(`document.querySelectorAll('#story a.term[aria-expanded="true"]').length`), 1, 'the word of the entry is marked');
     assert.equal(await b.ev('location.pathname + location.hash'), '/first-story/en/one/', 'the address stays the page\'s');
     assert.equal(await b.ev(MAP), 'one', 'the picture stays');
     assert.equal(await b.ev(`document.activeElement.tagName`), 'H2', 'focus moves to the entry');
-    await b.ev(`document.querySelectorAll('#story a.term')[1].click()`);
     await b.click('#story a.term');
     assert.equal(await b.ev(shown('#entry')), true, 'a click on a word of the open entry leaves it open');
     await b.click('#entry-close');
@@ -261,7 +260,7 @@ try {
     assert.equal(await b.ev(MAP), 'seven', 'the engine is not called');
     assert.deepEqual(await b.ev(`[...document.querySelectorAll('#terms a')].map(a => a.textContent)`), ['Cart', 'Pippin']);
     assert.equal(await b.ev(H2('#story')), 'Cart', 'the first term');
-    assert.match(await b.ev(`document.getElementById('story').textContent`), /Appears on.*Two/s);
+    assert.match(await b.ev(`document.getElementById('story').textContent`), /First appears on.*Two/s);
     assert.equal(await b.ev(`document.querySelector('#nav [aria-current]').dataset.page`), 'glossary');
     assert.equal(await b.ev(`getComputedStyle(document.querySelector('.ctl')).display`), 'none', 'no Back and Next on the glossary');
     assert.equal(await b.ev('document.title'), 'Cart - Glossary - The first story');

@@ -4,7 +4,7 @@
 import fs from 'fs';
 import path from 'path';
 import { marked } from 'marked';
-import { z, Translatable, Lang } from './schema.mjs';
+import { z, Translatable, Lang, ImageNames } from './schema.mjs';
 import { loadCatalogues, translator } from './i18n.mjs';
 import { isEntry } from './folders.mjs';
 
@@ -13,6 +13,8 @@ export const TERM = /\[([^\]]+)\]\(#([^)\s]+)\)/g;
 // one link inside the text of another, of either kind
 export const NESTED = /\[[^\]\n]*\[[^\]\n]*\]\([@#][^)\s]*\)[^\[\]\n]*\]\([@#]/;
 export const TERM_ID = /^[a-z0-9][a-z0-9-]*$/;
+// the most words one text of a page binds
+export const TERMS_PER_PAGE = 3;
 // the address under the story's folder that every glossary file and link shares, and an entry's anchor in it
 export const GLOSSARY_ID = 'glossary';
 export const termAnchor = id => `term-${id}`;
@@ -36,11 +38,16 @@ export const bindTerms = (md, lang, bind) => md.replace(TERM, (_, name, id) => {
 // of their ids, the Markdown of each for the export, the images they show, their folders for kitap i18n, and the
 // ids that wait for a folder or a text.
 export function readGlossary({ p, langs, bound, h }) {
-  const { rel, readYaml, loadYaml } = p, { fail, attempt, library, resolveImage, figure, commonImages, warn, ordinals, PLACE } = h;
+  const { rel, readYaml, loadYaml } = p, { fail, attempt, library, resolveImage, hasImage, figure, commonImages, warn, ordinals, PLACE } = h;
   const dir = path.join(p.content, 'shared', GLOSSARY_ID);
   const lib = bound.size ? library(dir, isEntry, TERM_ID, 'a glossary entry folder is named by its id: lowercase letters, digits and dashes') : new Map();
   const entries = {}, markdown = {}, images = new Set(), folders = [], waiting = [];
   const scope = { imageDirs: [commonImages] };
+  // The book's names of entry images: an entry's text names an image by a name of its own, and images.yaml of the
+  // glossary gives the folder that shows it, or none. The entry keeps the name, so its text is not rewritten when
+  // an image is found or swapped. A folder's id is never looked up.
+  const namesFile = path.join(dir, 'images.yaml');
+  const imageNames = bound.size && fs.existsSync(namesFile) ? readYaml(namesFile, ImageNames) : {};
   for (const id of [...bound.keys()].sort()) attempt(dir, () => {
     const { pages, at } = bound.get(id), full = lib.get(id);
     const same = text => Object.fromEntries(langs.map(l => [l, text]));
@@ -70,7 +77,9 @@ export function readGlossary({ p, langs, bound, h }) {
       if (source.search(PLACE) >= 0) fail(where, 'an entry is on no page, so it has nothing for a [word](@id) link to point at');
       if (source.search(TERM) >= 0) fail(where, 'an entry binds no other entry: write the word without its [word](#id) link');
       md[lang] = source.replace(/^(@image\s+)(\S+)(\s*)$/gm, (_, head, ref, tail) => {
-        const im = resolveImage(scope, ref, where);
+        const name = hasImage(ref) ? undefined : imageNames[ref];
+        if (name === 'none') return '';
+        const im = name ? resolveImage(scope, name, `${where}, named ${ref} in ${rel(namesFile)}`, { waits: false }) : resolveImage(scope, ref, where);
         if (!im) return '';
         images.add(im);
         return head + im + tail;

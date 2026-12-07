@@ -7,8 +7,10 @@ import yaml from 'js-yaml';
 
 // a text's blocks, split on blank lines: paragraphs, headings and @image lines alike
 export const blocksOf = md => md.split(/\n\s*\n/).map(b => b.trim()).filter(Boolean);
-// rewrapping a paragraph keeps its stamp
-export const stampOf = text => crypto.createHash('sha256').update(text.replace(/\s+/g, ' ').trim()).digest('hex').slice(0, 8);
+// Rewrapping a paragraph keeps its stamp, and so does binding a word of it to a glossary entry: [word](#id) is
+// stamped as the word alone, since the binding changes nothing a translator translates.
+const unbound = text => text.replace(/\[([^\]]+)\]\(#[^)\s]+\)/g, '$1');
+export const stampOf = text => crypto.createHash('sha256').update(unbound(text).replace(/\s+/g, ' ').trim()).digest('hex').slice(0, 8);
 
 // The diff of a page's stamps against the hashes of its source by longest common subsequence: in a run outside it,
 // removed and new blocks pair up in order as changed ones. Positions count from 0, at in the source, old in the stamps.

@@ -13,7 +13,7 @@ import { check, Site, storySchema, pageSchema, Group, ImageFolder, ImageNames, T
 import { loadCatalogues, translator, flatten, unflatten } from './i18n.mjs';
 import { esc, ordinals, PLACE, siteContext, storyFiles, siteFiles } from './pages.mjs';
 import { libraryItems, storyFolders, isImage, isBattle, isZone, isEntry } from './folders.mjs';
-import { TERM, NESTED, TERM_ID, GLOSSARY_ID, bindTerms, readGlossary } from './sozluk.mjs';
+import { TERM, NESTED, TERM_ID, GLOSSARY_ID, TERMS_PER_PAGE, bindTerms, readGlossary } from './sozluk.mjs';
 import { writeVendor } from './vendor.mjs';
 import { CHUNK, splitBundle, checkSplit, partFiles } from './split.mjs';
 import { chunkOf, chunkParts, langPart } from './parts.mjs';
@@ -394,10 +394,17 @@ function readContent(p, storyDir, engine, onProblem = null) {
           return `<span class="place"${links?.attr(id) ?? ` data-ref="${esc(id)}"`} tabindex="0">${name}</span>`;
         });
       // a word bound to a glossary entry links the entry in the story's glossary
+      let bindings = 0;
+      const once = new Set();
       const bound = bindTerms(md, lang, (name, id) => {
+        bindings++;
+        if (once.has(id)) attempt(dir, () => fail(rel(textFile), `[${name}](#${id}) binds "${id}" a second time on this page: a page binds an entry once, so write the word here without its link`));
+        once.add(id);
         if (!TERM_ID.test(id)) attempt(dir, () => fail(rel(textFile), `[${name}](#${id}) binds "${id}", and an entry's id is lowercase letters, digits and dashes`));
         binds.add(id);
       });
+      // a page is read for its text, and a glossary is beside it for the few words that need one
+      if (!fallback && bindings > TERMS_PER_PAGE) attempt(dir, () => fail(rel(textFile), `binds ${bindings} words to glossary entries, and a page binds ${TERMS_PER_PAGE} at most: keep the ones this page needs most`));
       if (!fallback && links?.names) {
         const linked = new Set([...source.matchAll(PLACE)].map(m => m[2])), prose = source.replace(PLACE, ' ').replace(TERM, '$1');
         const names = links.names(lang).filter(([id]) => !linked.has(id)).filter(([, label]) => label && mentions(prose, label));
@@ -435,9 +442,11 @@ function readContent(p, storyDir, engine, onProblem = null) {
   // read for a card alone binds nothing
   const boundTerms = new Map();
   pages.forEach((pg, i) => { for (const id of pg.terms ?? []) { if (!boundTerms.has(id)) boundTerms.set(id, { pages: [], at: pg.termsAt }); boundTerms.get(id).pages.push(i); } });
+  // an entry is bound on the first page that needs it, and the pages after it write the word plain
+  for (const [id, b] of boundTerms) for (const i of b.pages.slice(1)) attempt(path.join(root, pages[i].dir), () => fail(pages[i].termsAt, `binds a word to "${id}", which the page "${pages[b.pages[0]].id}" before it binds already: an entry is bound once in a story, so write the word here without its [word](#${id}) link`));
   // a story with a glossary keeps the address for it
   if (boundTerms.size) for (const pg of pages) if (pg.id === GLOSSARY_ID) attempt(path.join(root, pg.dir), () => fail(pg.dir, `the page id "${GLOSSARY_ID}" is the address of the story's glossary, give the page another folder name`));
-  const glossary = readGlossary({ p, langs, bound: boundTerms, h: { fail, attempt, library, resolveImage, figure, commonImages, warn: m => warnings.push(m), ordinals, PLACE } });
+  const glossary = readGlossary({ p, langs, bound: boundTerms, h: { fail, attempt, library, resolveImage, hasImage: ref => !!imageLib(commonImages).get(ref), figure, commonImages, warn: m => warnings.push(m), ordinals, PLACE } });
   const coverOf = (ref, field) => resolveImage(storyScope, ref, `${rel(storyFile)} ${field}`, { waits: false })
     ?? fail(rel(storyFile), `${field}: "${ref}" is given none in shared/images.yaml, and a cover shows an image`);
   const coverImage = story.cover ? attempt(storyDir, () => coverOf(story.cover, 'cover')) ?? null : null;

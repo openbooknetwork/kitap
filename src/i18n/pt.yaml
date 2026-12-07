@@ -50,7 +50,7 @@ all_levels: "Todos os níveis"
 glossary: Glossário
 glossary_terms: Termos
 glossary_entry: Verbete
-glossary_appears: Aparece em
+glossary_appears: Aparece pela primeira vez em
 levels:
   beginner: "Iniciante"
   intermediate: "Intermediário"

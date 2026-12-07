@@ -50,7 +50,7 @@ all_levels: "सभी स्तर"
 glossary: शब्दावली
 glossary_terms: शब्द
 glossary_entry: प्रविष्टि
-glossary_appears: इन पन्नों पर
+glossary_appears: पहली बार इस पन्ने पर
 levels:
   beginner: "शुरुआती"
   intermediate: "मध्यम"

@@ -50,7 +50,7 @@ all_levels: "Усі рівні"
 glossary: Глосарій
 glossary_terms: Терміни
 glossary_entry: Стаття
-glossary_appears: Трапляється в
+glossary_appears: Уперше трапляється в
 levels:
   beginner: "Початковий"
   intermediate: "Середній"

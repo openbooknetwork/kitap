@@ -50,7 +50,7 @@ all_levels: "همهٔ سطح‌ها"
 glossary: واژه‌نامه
 glossary_terms: اصطلاحات
 glossary_entry: مدخل
-glossary_appears: آمده در
+glossary_appears: نخستین بار در
 levels:
   beginner: "مبتدی"
   intermediate: "متوسط"

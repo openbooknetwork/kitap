@@ -50,7 +50,7 @@ all_levels: "Все уровни"
 glossary: Глоссарий
 glossary_terms: Термины
 glossary_entry: Статья
-glossary_appears: Встречается в
+glossary_appears: Впервые встречается в
 levels:
   beginner: "Начальный"
   intermediate: "Средний"

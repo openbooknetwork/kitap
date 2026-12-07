@@ -50,7 +50,7 @@ all_levels: Tüm düzeyler
 glossary: Sözlük
 glossary_terms: Terimler
 glossary_entry: Madde
-glossary_appears: Geçtiği sayfalar
+glossary_appears: İlk geçtiği sayfa
 levels:
   beginner: Başlangıç
   intermediate: Orta

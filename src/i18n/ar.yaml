@@ -50,7 +50,7 @@ all_levels: "كل المستويات"
 glossary: المسرد
 glossary_terms: المصطلحات
 glossary_entry: المدخل
-glossary_appears: يرد في
+glossary_appears: يرد أول مرة في
 levels:
   beginner: "مبتدئ"
   intermediate: "متوسط"

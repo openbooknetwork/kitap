@@ -50,7 +50,7 @@ all_levels: "Tất cả cấp độ"
 glossary: Bảng thuật ngữ
 glossary_terms: Thuật ngữ
 glossary_entry: Mục từ
-glossary_appears: Xuất hiện ở
+glossary_appears: Xuất hiện lần đầu ở
 levels:
   beginner: "Cơ bản"
   intermediate: "Trung cấp"

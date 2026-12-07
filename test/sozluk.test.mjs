@@ -30,7 +30,7 @@ const PAGE = 'content/first-story/pages', ENTRY = 'content/shared/glossary';
 // the example with two entries, one bound on each page, the first under two different words
 const withGlossary = () => {
   const root = copy();
-  write(root, `${PAGE}/010-one/text/en.md`, 'The [apple](@apple) is red. A [pippin](#apple-kind) is one, and [pippins](#apple-kind) keep well.\n');
+  write(root, `${PAGE}/010-one/text/en.md`, 'The [apple](@apple) is red. A [pippin](#apple-kind) is one, and pippins keep well.\n');
   write(root, `${PAGE}/020-two/text/en.md`, 'A second page, with a [cart](#cart).\n');
   write(root, `${ENTRY}/apple-kind/entry.yaml`, 'title: Pippin\nsources: ["A book of apples."]\n');
   write(root, `${ENTRY}/apple-kind/text/en.md`, 'An apple grown from a pip.\n\nIt keeps through the winter.\n');
@@ -56,7 +56,6 @@ test('a bound word links its entry, and the story gets a glossary after its last
   await make(root);
   const one = read(root, 'dist/first-story/en/one/index.html'), two = read(root, 'dist/first-story/en/two/index.html');
   assert.ok(one.includes('<a class="term" href="en/glossary/#term-apple-kind" data-term="apple-kind">pippin</a>'), 'the word as the text writes it');
-  assert.ok(one.includes('data-term="apple-kind">pippins</a>'), 'another word binds the same entry');
   assert.ok(one.includes('<span class="place" data-thing="apple" tabindex="0">apple</span>'), 'the engine\'s link is as it was');
   assert.ok(one.includes('<a class="pg gl" href="en/glossary/" data-page="glossary">Glossary</a>'), 'the contents list ends with the glossary');
   assert.ok(two.includes('<a href="en/glossary/" data-page="glossary">Next: Glossary</a>'), 'the last page leads to it without the script');
@@ -70,7 +69,7 @@ test('a bound word links its entry, and the story gets a glossary after its last
   const cart = g.indexOf('id="term-cart"'), pippin = g.indexOf('id="term-apple-kind"');
   assert.ok(cart > 0 && pippin > cart, 'every entry under its anchor, by title');
   assert.ok(g.includes('<h2>Pippin</h2><p>An apple grown from a pip.</p>') && g.includes('<li dir="auto">A book of apples.</li>'));
-  assert.ok(g.includes('<h3>Appears on</h3><ul class="appears"><li><a href="en/one/" data-page="0">One</a></li></ul>'));
+  assert.ok(g.includes('<h3>First appears on</h3><ul class="appears"><li><a href="en/one/" data-page="0">One</a></li></ul>'));
   assert.ok(g.includes('<a class="pg" href="en/glossary/#term-cart" data-gterm="cart">Cart</a>'), 'the list of terms');
   const id = buildOf(root);
   for (const part of ['glossary', 'glossary.en']) assert.ok(g.includes(`<link rel="preload" as="script" href="${id}/${part}.js">`), `the glossary preloads ${part}`);
@@ -113,6 +112,9 @@ test('the build refuses what a glossary cannot hold', async () => {
   await bad(root => write(root, `${ENTRY}/apple-kind/text/en.md`, 'Carried in a [cart](#cart).\n'), /an entry binds no other entry/);
   await bad(root => write(root, `${PAGE}/020-two/text/en.md`, 'A [red [cart](#cart)](@apple).\n'), /one link stands inside the text of another/);
   await bad(root => write(root, `${PAGE}/020-two/text/en.md`, 'A [cart](#Cart).\n'), /an entry's id is lowercase/);
+  await bad(root => write(root, `${PAGE}/020-two/text/en.md`, 'A [cart](#cart), a [dray](#dray), a [wain](#wain) and a [wagon](#wagon).\n'), /binds 4 words to glossary entries, and a page binds 3 at most/);
+  await bad(root => write(root, `${PAGE}/020-two/text/en.md`, 'A [cart](#cart) of [pippins](#apple-kind).\n'), /binds a word to "apple-kind", which the page "one" before it binds already/);
+  await bad(root => write(root, `${PAGE}/020-two/text/en.md`, 'A [cart](#cart) and a [dray](#cart).\n'), /binds "cart" a second time on this page/);
   await bad(root => write(root, `${ENTRY}/wheels/cart/entry.yaml`, 'title: Cart\naliases: [wagon]\n'), /entry\.yaml/);
   await bad(root => write(root, `${ENTRY}/more/cart/entry.yaml`, 'title: Cart\n'), /have one name/);
   await bad(root => fs.renameSync(path.join(root, PAGE, '020-two'), path.join(root, PAGE, '020-glossary')), /the page id "glossary" is the address of the story's glossary/);
@@ -185,4 +187,24 @@ test('a bracket left open in prose is not a link inside a link, and a link insid
   assert.equal(NESTED.test('the interval [0, 1) holds, and the [slope](@m) grows'), false);
   assert.equal(NESTED.test('an open [ here\n\nand a [word](#cart) later'), false);
   assert.equal(NESTED.test('[the [cart](#cart) road](@rome)'), true);
+});
+
+test('binding a word to an entry leaves the stamp of its paragraph, and a changed word does not', async () => {
+  const { stampOf } = await import('../src/stamps.mjs');
+  const plainText = 'The Romans fit their ships with the corvus, a boarding bridge.';
+  assert.equal(stampOf('The Romans fit their ships with the [corvus](#corvus), a boarding bridge.'), stampOf(plainText));
+  assert.notEqual(stampOf('The Romans fit their ships with the [raven](#corvus), a boarding bridge.'), stampOf(plainText));
+  assert.notEqual(stampOf('The Romans sail to [Lipara](@lipara).'), stampOf('The Romans sail to Lipara.'));
+});
+
+test('an entry names an image by a name of its own, and the glossary\'s images.yaml gives its folder or none', async () => {
+  const root = withGlossary();
+  write(root, `${ENTRY}/apple-kind/text/en.md`, 'An apple grown from a pip.\n\n@image pippin-tree\n');
+  await make(root);
+  assert.ok(read(root, 'dist/first-story/en/glossary/index.html').includes('Image placeholder: pippin-tree'), 'a name with no image waits');
+  write(root, `${ENTRY}/images.yaml`, '"pippin-tree": none\n');
+  await make(root);
+  assert.ok(!read(root, 'dist/first-story/en/glossary/index.html').includes('pippin-tree'), 'a name given none takes its line out');
+  write(root, `${ENTRY}/images.yaml`, '"pippin-tree": no-such-folder-3f9a1c\n');
+  await assert.rejects(make(root), /unknown image "no-such-folder-3f9a1c"/);
 });
