@@ -80,6 +80,30 @@ The pages keep the names, so finding or swapping an image changes that one line 
 not give is a placeholder, as above. A folder's own id is never looked up, so a page that names a folder reads as
 before.
 
+### The glossary
+
+A book can explain its terms in a glossary, sözlük. An entry is a folder of the book, which every story may use:
+
+```
+content/shared/glossary/<id>/     entry.yaml (title, sources), text/<lang>.md, i18n/<lang>.yaml
+content/shared/glossary/images.yaml   the folder of each image name an entry's text holds, as shared/images.yaml
+```
+
+A page's text binds a word to an entry with `[word](#id)`. The reader sees the word underlined, and a click opens
+the entry beside the text: its title, its text, an image and its sources. After a story's last page comes its
+glossary, the entries its texts bind in alphabetical order, each with the page that binds it. A story that binds
+no word has no glossary, and nothing of one.
+
+- A text binds three words at most, and an entry once. An entry is bound on one page of a story, the first that
+  needs it. `check` and a build fail on each of these.
+- An entry binds no word and links nothing on a page.
+- A word bound to an entry that is not written yet shows a placeholder, and `build --strict` stops on it. A
+  language without an entry's text shows the default language's, with a warning.
+- A translation binds no entry its source does not bind. Binding a word marks no translation as changed:
+  `i18n --stale` reads a text without its glossary links.
+
+[sozluk](https://github.com/openbooknetwork/sozluk) has the agents that make a glossary of a finished story.
+
 [writing/](writing/README.md) has the rules for the English of a story and for its translations, with a file per target language.
 [agents/](agents/) has the instructions of the agents every book shares: `translating.md` for whoever hands out a
 translation, `translator.md` and `translation-reviewer.md` for the two agents that do it. A book's
