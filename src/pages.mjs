@@ -71,7 +71,7 @@ export function siteContext({ url, title, languages, defaultLanguage }) {
   return { url: base, title, langs: languages, defaultLang: defaultLanguage, abs: p => new URL(p, base).href, root: base ? new URL(base).pathname : '/' };
 }
 
-// Every file of one story folder: the bare and per language overviews, a page per step and language, the story as
+// Every file of one story folder: a page per step and language, the first page again at the story's own address and at each language's, the story as
 // Markdown per language, and with a site URL its sitemap. bundle is what the story's files carry together, and build
 // names their folder, the pages of a chunk and whether the engine has a base part. texts and images are
 // per page id and language: the Markdown source, and the first image the text shows. links holds each image's
@@ -108,44 +108,37 @@ export function storyFiles({ shell, bundle: B, texts, firstImages, links, coverI
     return fill(html, 'src="../kitap.js"', `src="../kitap.js?v=${versions.app}"`);
   };
 
-  const overview = (lang, base, bare) => {
-    const L = f => pick(f, lang, def), T = B.ui[lang];
-    const canonical = site.url ? site.abs(overviewAt(lang)) : null;
-    const text = `<div class="date">${esc(L(B.span))}</div><h2>${esc(L(B.title))}</h2>${B.summary ? `<p>${esc(L(B.summary))}</p>` : ''}`
-      + `<p><a class="start" href="${lang}/${pages[0].id}/" data-page="0">${esc(T.start)}</a></p>`;
-    const headHtml = head({ base, title: L(B.title), description: describe(L(B.summary)), lang, site, canonical,
-      alternates: bare ? [] : alternatesFor(site, langs, def, overviewAt), image: cover });
-    return page({ lang, base, route: bare ? null : { lang, page: null }, headHtml, text, cur: -1 });
+  // One page in one language. at is where the file sits: the page's own folder, or for the first page the story's
+  // folder and each language's too, so a story opens on its first page with no page before it to start from. The
+  // page's own address is the canonical one of all three.
+  const step = (i, lang, at) => {
+    const p = pages[i], L = f => pick(f, lang, def), T = B.ui[lang];
+    const description = describe(firstParagraph(p.html[lang]));
+    const canonical = site.url ? site.abs(stepAt(lang, p.id)) : null;
+    const image = firstImages[p.id]?.[lang] ? ogImage(firstImages[p.id][lang]) : cover;
+    const sources = p.sources[lang].length ? `<h3>${esc(T.sources)}</h3><ol>${p.sources[lang].map(x => `<li dir="auto">${esc(x)}</li>`).join('')}</ol>` : '';
+    const beside = (j, label) => pages[j] ? `<a href="${lang}/${pages[j].id}/" data-page="${j}">${esc(label)}: ${esc(L(pages[j].title))}</a>` : '<span></span>';
+    const text = `<div class="date">${esc(L(p.date))}</div><h2>${esc(L(p.title))}</h2>${p.html[lang]}${sources}<p class="steps">${beside(i - 1, T.prev)}${beside(i + 1, T.next)}</p>`;
+    const title = `${L(p.title)} - ${L(B.title)}`;
+    const jsonld = site.url && [
+      { '@context': 'https://schema.org', '@type': 'BreadcrumbList', itemListElement: [
+        [L(B.site.title), site.abs(`${homeLang(lang)}/`)], [L(B.title), site.abs(overviewAt(lang))], [L(p.title), canonical],
+      ].map(([name, item], k) => ({ '@type': 'ListItem', position: k + 1, name, item })) },
+      { '@context': 'https://schema.org', '@type': 'Article', headline: L(p.title), description, inLanguage: lang, url: canonical, mainEntityOfPage: canonical,
+        ...(image ? { image } : {}), isPartOf: { '@type': 'CreativeWork', name: L(B.title), url: site.abs(overviewAt(lang)) },
+        ...(p.sources[lang].length ? { citation: p.sources[lang] } : {}), publisher: { '@type': 'Organization', name: L(B.site.title), url: site.url } },
+    ];
+    const base = { page: '../../', lang: '../', story: './' }[at];
+    // the story's own folder names no language: the script opens the first page in the reader's
+    const headHtml = head({ base, title, description, lang, site, canonical, alternates: at === 'story' ? [] : alternatesFor(site, langs, def, l => stepAt(l, p.id)), type: 'article', image, jsonld });
+    return page({ lang, base, route: at === 'story' ? null : { lang, page: p.id }, headHtml, text, cur: i });
   };
-  files['index.html'] = overview(def, './', true);
-  for (const lang of langs) files[`${lang}/index.html`] = overview(lang, '../', false);
-
-  pages.forEach((p, i) => {
-    for (const lang of langs) {
-      const L = f => pick(f, lang, def), T = B.ui[lang];
-      const description = describe(firstParagraph(p.html[lang]));
-      const canonical = site.url ? site.abs(stepAt(lang, p.id)) : null;
-      const image = firstImages[p.id]?.[lang] ? ogImage(firstImages[p.id][lang]) : cover;
-      const sources = p.sources[lang].length ? `<h3>${esc(T.sources)}</h3><ol>${p.sources[lang].map(x => `<li dir="auto">${esc(x)}</li>`).join('')}</ol>` : '';
-      const step = (j, label) => pages[j] ? `<a href="${lang}/${pages[j].id}/" data-page="${j}">${esc(label)}: ${esc(L(pages[j].title))}</a>` : '<span></span>';
-      const text = `<div class="date">${esc(L(p.date))}</div><h2>${esc(L(p.title))}</h2>${p.html[lang]}${sources}<p class="steps">${step(i - 1, T.prev)}${step(i + 1, T.next)}</p>`;
-      const title = `${L(p.title)} - ${L(B.title)}`;
-      const jsonld = site.url && [
-        { '@context': 'https://schema.org', '@type': 'BreadcrumbList', itemListElement: [
-          [L(B.site.title), site.abs(`${homeLang(lang)}/`)], [L(B.title), site.abs(overviewAt(lang))], [L(p.title), canonical],
-        ].map(([name, item], k) => ({ '@type': 'ListItem', position: k + 1, name, item })) },
-        { '@context': 'https://schema.org', '@type': 'Article', headline: L(p.title), description, inLanguage: lang, url: canonical, mainEntityOfPage: canonical,
-          ...(image ? { image } : {}), isPartOf: { '@type': 'CreativeWork', name: L(B.title), url: site.abs(overviewAt(lang)) },
-          ...(p.sources[lang].length ? { citation: p.sources[lang] } : {}), publisher: { '@type': 'Organization', name: L(B.site.title), url: site.url } },
-      ];
-      const headHtml = head({ base: '../../', title, description, lang, site, canonical, alternates: alternatesFor(site, langs, def, l => stepAt(l, p.id)), type: 'article', image, jsonld });
-      files[`${lang}/${p.id}/index.html`] = page({ lang, base: '../../', route: { lang, page: p.id }, headHtml, text, cur: i });
-    }
-  });
+  files['index.html'] = step(0, def, 'story');
+  for (const lang of langs) files[`${lang}/index.html`] = step(0, lang, 'lang');
+  pages.forEach((p, i) => { for (const lang of langs) files[`${lang}/${p.id}/index.html`] = step(i, lang, 'page'); });
 
   for (const lang of langs) files[`${lang}.md`] = markdown(B, lang, texts, imageUrl);
   if (site.url) files['sitemap.xml'] = urlset([
-    ...langs.map(l => ({ loc: site.abs(overviewAt(l)), alternates: alternatesFor(site, langs, def, overviewAt) })),
     ...pages.flatMap(p => langs.map(l => ({ loc: site.abs(stepAt(l, p.id)), alternates: alternatesFor(site, langs, def, k => stepAt(k, p.id)) }))),
   ]);
   return files;

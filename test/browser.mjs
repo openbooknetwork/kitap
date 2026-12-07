@@ -133,15 +133,33 @@ try {
     assert.deepEqual(parts(b.requests).slice(0, 2).sort(), ['chunk/000.tr.js', 'lang/tr.js']);
     assert.notEqual(await b.ev(`document.getElementById('next').textContent.trim()`), 'Next');
   });
-  await step('the bare story address opens the overview in the reader\'s language and then asks for the first chunk', async () => {
+  await step('the bare story address opens the first page in the reader\'s language, with no page before it to start from', async () => {
     await b.ev('try { localStorage.clear(); } catch {}');
     await b.open(`${at}/`);
-    await b.until(`${MAP} === 'overview'`, 'the overview');
+    // the page before this one showed the first page too, so the address is what tells the new page has started
+    await b.until(`location.pathname === '/first-story/en/one/' && ${MAP} === 'one'`, 'the first page at its address');
     await b.until(`document.querySelector('script[src$="chunk/000.en.js"]')`, 'the first chunk');
-    assert.deepEqual(parts(b.requests), ['core.js', 'lang/en.js', 'chunk/000.js', 'chunk/000.en.js'], 'nothing is preloaded: the language is picked in the page');
-    assert.equal(await b.ev('location.pathname'), '/first-story/en/');
-    await b.click('#story a.start');
-    assert.equal(await b.ev(MAP), 'one');
+    assert.deepEqual(parts(b.requests).sort(), ['chunk/000.en.js', 'chunk/000.js', 'core.js', 'lang/en.js'], 'nothing is preloaded: the language is picked in the page');
+    assert.equal(await b.ev('location.pathname'), '/first-story/en/one/');
+    assert.equal(await b.ev(`document.querySelector('#story a.start')`), null, 'no Start to press');
+    assert.equal(await b.ev(`document.getElementById('prev').disabled`), true, 'nothing stands before the first page');
+  });
+  await step('at the bare address a reader of another language gets the first page in theirs', async () => {
+    await b.open(`${at}/tr/five/`);
+    await b.until(`location.pathname === '/first-story/tr/five/' && ${MAP} === 'five'`, 'a page in Turkish');
+    await b.ev(`(() => { const l = document.getElementById('lang'); l.value = 'tr'; l.dispatchEvent(new Event('change')); })()`);
+    await b.open(`${at}/`);
+    await b.until(`location.pathname === '/first-story/tr/one/' && ${MAP} === 'one'`, 'the first page in Turkish');
+    await b.until(`document.querySelector('script[src$="chunk/000.tr.js"]')`, 'the Turkish chunk');
+    // the page came with the text of the story's default language, which is drawn again in the reader's
+    await b.until('window.__gone > 0', 'the text drawn again in Turkish');
+    assert.deepEqual(b.events.filter(e => e.startsWith('error')), []);
+    await b.ev('try { localStorage.clear(); } catch {}');
+  });
+  await step('a language\'s own address holds the first page', async () => {
+    await b.open(`${at}/tr/`);
+    await b.until(`location.pathname === '/first-story/tr/one/' && ${MAP} === 'one'`, 'the first page at its address');
+    assert.equal(await b.ev(`document.querySelector('#story a.start')`), null, 'no Start to press');
   });
   await step('a part that is gone reloads the page once and no more, and the page still reads', async () => {
     await b.open(`${at}/en/one/`);

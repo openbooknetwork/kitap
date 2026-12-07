@@ -9,8 +9,9 @@ const B = BUNDLE;
 const ICONS = B.icons;
 const PAGES = B.pages;
 const ENGINE = B.engine;
-// cur -1 is the overview: the story's title, span and summary, with the viewport as the engine opens it
-let cur = -1;
+// A story opens on its first page: no page stands before it, so no reader has a Start to press. cur -1, the
+// overview, is a state no address leads to; the engine's side of it stays, for an engine that asks.
+let cur = 0;
 // its title and span are texts, which come with the language's file, so they are read when asked for
 const OVERVIEW = { id: null, overview: true, get date() { return B.span; }, get title() { return B.title; }, html: {}, sources: {}, credits: {}, card: null, [ENGINE]: B[ENGINE]?.overview ?? null };
 const here = () => cur < 0 ? OVERVIEW : PAGES[cur];
@@ -29,8 +30,8 @@ const pageIndex = id => PAGES.findIndex(p => p.id === id);
 const pageLink = i => i < 0 ? folder(lang) : folder(lang, PAGES[i].id);
 // the route names the language and page asked for last, which are on the screen once their parts have merged
 const writeRoute = push => setRoute(S.want.cur < 0 ? [S.want.lang] : [S.want.lang, PAGES[S.want.cur].id], push);
-// the page the URL names; the bare story folder has no ROUTE and opens the overview in the reader's language
-if (ROUTE) { lang = ROUTE.lang; if (ROUTE.page) cur = pageIndex(ROUTE.page); }
+// the page the URL names, else the first: the bare story folder has no ROUTE and opens it in the reader's language
+if (ROUTE) { lang = ROUTE.lang; if (ROUTE.page) cur = Math.max(0, pageIndex(ROUTE.page)); }
 
 // ---------- the bundle's parts ----------
 // The core is BUNDLE. Every other part is a script in the build's folder that hands its data to KITAP_PART, which
@@ -225,18 +226,20 @@ function renderCredits(p){
   $('othercredits').innerHTML = list.length ? `<h4>${esc(T().other_sources)}</h4><ul>${list.map(s => `<li dir="auto">${s.url
     ? `<a href="${esc(s.url)}" target="_blank" rel="noopener">${esc(s.text)}</a>` : esc(s.text)}</li>`).join('')}</ul>` : '';
 }
-// The stories before and after this one, from the site's follows.js. The overview names the story this one follows,
+// The stories before and after this one, from the site's follows.js. The first page names the story this one follows,
 // and the last page links the story that follows this one. The line is added to the text as it stands, because an
 // engine may have written into the text already.
 let CHAIN = null;
 const chain = document.createElement('p'); chain.className = 'chain';
 function placeChain(){
   chain.remove();
-  const to = cur < 0 ? CHAIN?.previous : cur === PAGES.length - 1 ? CHAIN?.next : null;
+  // a story of one page links the story after it
+  const back = cur === 0 && !!CHAIN?.previous && !(PAGES.length === 1 && CHAIN?.next);
+  const to = back ? CHAIN.previous : cur === PAGES.length - 1 ? CHAIN?.next : null;
   if (!to) return;
   const l = to.languages.includes(lang) ? lang : to.defaultLanguage, title = esc(pick(to.title, l, to.defaultLanguage));
-  const [before, after] = (cur < 0 ? T().follows : T().next_story).split('{story}'), href = esc('../' + storyLink(to.id, l));
-  chain.innerHTML = cur < 0 ? `${esc(before)}<a href="${href}">${title}</a>${esc(after ?? '')}`
+  const [before, after] = (back ? T().follows : T().next_story).split('{story}'), href = esc('../' + storyLink(to.id, l));
+  chain.innerHTML = back ? `${esc(before)}<a href="${href}">${title}</a>${esc(after ?? '')}`
     : `<a class="start" href="${href}">${esc(before)}${title}${esc(after ?? '')} ${ICONS['chevron-right']}</a>`;
   story.appendChild(chain);
 }
@@ -263,7 +266,7 @@ function renderStory(p, keep = false){
   legend.hidden = true; $('legend-btn').hidden = true; // the engine fills the legend and shows the button for a page that has one
   renderPeek();
   $('stepno').textContent = cur < 0 ? '' : `${num(cur + 1, T(), lang)} / ${num(PAGES.length, T(), lang)}`;
-  $('prev').disabled = cur < 0; $('next').disabled = cur === PAGES.length - 1;
+  $('prev').disabled = cur <= 0; $('next').disabled = cur === PAGES.length - 1;
 }
 // A request for a page, a language or both. The route and the contents list follow at once. The page is drawn when
 // its parts have merged, which inside a loaded chunk is now.
@@ -287,7 +290,7 @@ function markCurrent(){
 // Draws the state the parts have merged for. first is the page the reader opened becoming whole: its text is on the
 // screen already, so only what the parts bring is added.
 function draw(d){
-  if (d.first) { renderCredits(here()); if (engineHere && !mounted) mountNow(); return; }
+  if (d.first) { if (foreign) { foreign = false; renderStory(here()); } else renderCredits(here()); if (engineHere && !mounted) mountNow(); return; }
   const turned = d.again || d.cur !== cur, spoke = d.lang !== lang;
   lang = d.lang; cur = d.cur;
   if (spoke) renderChrome();
@@ -304,9 +307,9 @@ function revealCurrent(){
 }
 function setLang(l, fromRoute){ savePref('lang', l); ask({ lang: l }, { fromRoute, push: false }); }
 function setPalette(id){ palette = id; applyPalette(id); $('theme').value = id; V.theme?.(); }
-// the back and forward buttons: the path names a language and a page, or a language alone for the overview
+// the back and forward buttons: the path names a language and a page, or a language alone for the first page
 addEventListener('popstate', () => {
-  const [l, page] = pathParts(), i = page ? pageIndex(page) : -1, change = {};
+  const [l, page] = pathParts(), i = page ? pageIndex(page) : 0, change = {};
   if (B.languages.includes(l) && l !== S.want.lang) { change.lang = l; savePref('lang', l); }
   if (i !== S.want.cur && (i >= 0 || !page)) change.cur = i;
   if (Object.keys(change).length) ask(change, { fromRoute: true });
@@ -359,7 +362,7 @@ document.addEventListener('keydown', e => {
     e.preventDefault(); // at either end the key does nothing, rather than scrolling the page or the viewport
     const step = (e.key === 'ArrowRight') === (T().dir !== 'rtl') ? 1 : -1; // right to left text reads forward to the left
     // a step counts from the page asked for last, so two quick steps go two pages
-    if (S.want.cur + step >= -1 && S.want.cur + step < PAGES.length) go(S.want.cur + step);
+    if (S.want.cur + step >= 0 && S.want.cur + step < PAGES.length) go(S.want.cur + step);
   }
 });
 // pointing at a place the text links, or tabbing to it, shows it in the viewport. A phone shows the text or the
@@ -375,7 +378,7 @@ $('lightbox').addEventListener('click', e => { if (e.target.id === 'lightbox') c
 $('lang').onchange = e => setLang(e.target.value);
 $('theme').onchange = e => setPalette(e.target.value);
 $('mode').onchange = e => { mode = e.target.value; applyMode(mode); };
-$('prev').onclick = () => { if (S.want.cur >= 0) go(S.want.cur - 1); };
+$('prev').onclick = () => { if (S.want.cur > 0) go(S.want.cur - 1); };
 $('next').onclick = () => { if (S.want.cur < PAGES.length - 1) go(S.want.cur + 1); };
 matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => V.theme?.());
 new MutationObserver(() => V.theme?.()).observe(document.documentElement, { attributes:true, attributeFilter:['data-theme'] });
@@ -393,12 +396,15 @@ const host = {
   // a promise for a part of the bundle by its name, such as the engine's own "base", kept once it has merged
   part: name => new Promise(done => { if (S.have.has(name)) return done(); partWaits.push([name, done]); act(partStep(S, { type: 'load', names: [name] })); }),
 };
-let V = {}, booted = false, engineHere = false, mounted = false;
+let V = {}, booted = false, foreign = false, engineHere = false, mounted = false;
 // The page starts once its language's file has merged: from here the page buttons, the keys and the contents work.
 // The text of a page's own HTML is in the language of its address, and it stays as it came.
 function boot(){
   booted = true;
-  renderChrome(); renderNav(); renderStory(here(), !!ROUTE && cur >= 0);
+  // The story's own address names no language, and its HTML holds the first page in the story's default one. For a
+  // reader of another language that text stays until the page's chunk has merged, and is then drawn in theirs.
+  foreign = !ROUTE && lang !== document.documentElement.lang;
+  renderChrome(); renderNav(); renderStory(here(), true);
   performance.mark?.('ready');
   writeRoute(false);
 }

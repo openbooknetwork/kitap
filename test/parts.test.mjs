@@ -229,7 +229,10 @@ test('a build writes a story\'s bundle in parts that merge back to it, and each 
   assert.deepEqual([...html.matchAll(/<link rel="preload" as="script" href="([^"]+)">/g)].map(m => m[1]), [`${id}/lang/en.js`, `${id}/chunk/001.js`, `${id}/chunk/001.en.js`]);
   assert.ok(!/<script src=/.test(html), 'no script holds up the page');
   const preloads = f => [...read(root, f).matchAll(/rel="preload" as="script" href="([^"]+)"/g)].map(m => m[1]);
-  assert.deepEqual(preloads('dist/first-story/tr/index.html'), [`${id}/lang/tr.js`], 'an overview needs no chunk');
+  // a story opens on its first page: the language's own address holds that page, parts and all, and names its address
+  assert.deepEqual(preloads('dist/first-story/tr/index.html'), [`${id}/lang/tr.js`, `${id}/chunk/000.js`, `${id}/chunk/000.tr.js`]);
+  const opening = read(root, 'dist/first-story/tr/index.html');
+  assert.ok(opening.includes('const ROUTE = {"lang":"tr","page":"one"};') && !opening.includes('class="start"'), 'no page stands before the first, with a Start to press');
   assert.deepEqual(preloads('dist/first-story/index.html'), [], 'the bare address picks the language in the page');
   assert.deepEqual(preloads('dist/first-story/tr/seven/index.html'), [`${id}/lang/tr.js`, `${id}/chunk/002.js`, `${id}/chunk/002.tr.js`]);
   // kitap.js carries the merge and the state, as plain script
