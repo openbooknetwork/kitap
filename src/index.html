@@ -15,7 +15,7 @@ html{font-size:clamp(14px, 0.4545vw + 7.2px, 19px)}
 *{box-sizing:border-box}
 [hidden]{display:none!important}
 body{margin:0;background:var(--paper);color:var(--ink);font-family:var(--body);font-size:1.07rem;line-height:1.5;padding-inline:1.143rem;padding-block:.857rem}
-.wrap{max-width:68rem;margin:0 auto;display:flex;flex-direction:column;gap:2rem}
+.wrap{max-width:84rem;margin:0 auto;display:flex;flex-direction:column;gap:2rem}
 h1,h2{font-family:var(--display);font-weight:500;margin:0;text-wrap:balance}
 header{display:flex;align-items:center;gap:1.143rem;flex-wrap:wrap;border-bottom:1px solid var(--rule);padding-bottom:.714rem}
 header h1{font-size:1.857rem}
@@ -68,15 +68,15 @@ header .prefs{position:relative}
 select#theme{width:100%;min-height:max(40px,2.857rem);background:var(--paper);color:var(--ink);border:1px solid var(--rule);border-radius:4px;padding:0 .571rem;font:inherit;cursor:pointer}
 select#theme:focus-visible{outline:2px solid var(--accent)}
 .intro{max-width:62ch;color:var(--ink-2);margin:0}
-.listbar{display:flex;justify-content:space-between;align-items:center;gap:.857rem;flex-wrap:wrap}
-.listbar input{flex:1;max-width:24rem;min-height:max(40px,2.857rem);background:var(--panel);color:var(--ink);border:1px solid var(--rule);border-radius:6px;padding:0 .857rem;font:inherit}
+/* the list of stories, and beside it the story in hand: the engine's view of it, its cover and its summary */
+.home{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.05fr);gap:2.571rem;align-items:start}
+.list{display:flex;flex-direction:column;gap:.857rem;min-width:0}
+.listbar{display:flex;align-items:center;gap:.857rem}
+.listbar input{flex:1;min-height:max(40px,2.857rem);background:var(--panel);color:var(--ink);border:1px solid var(--rule);border-radius:6px;padding:0 .857rem;font:inherit}
 .listbar input::placeholder{color:var(--ink-2)}
 .listbar input:focus-visible{outline:2px solid var(--accent);outline-offset:-1px}
 .rows .empty{padding:1.143rem .571rem;color:var(--ink-2)}
-.listbar button,.toggle-all{background:none;border:1px solid var(--rule);border-radius:4px;color:var(--ink-2);font:inherit;font-size:.857rem;padding:.286rem .714rem;cursor:pointer}
-.listbar button:hover,.toggle-all:hover{color:var(--ink)}
-.listbar button:focus-visible,.toggle-all:focus-visible{outline:2px solid var(--accent)}
-.levels{display:flex;flex-wrap:wrap;gap:.429rem;margin-top:.857rem}
+.levels{display:flex;flex-wrap:wrap;gap:.429rem}
 .levels[hidden]{display:none}
 .levels button{background:none;border:1px solid var(--rule);border-radius:999px;color:var(--ink-2);font:inherit;font-size:.857rem;min-height:max(36px,2.286rem);padding:0 .857rem;cursor:pointer}
 .levels button:hover{color:var(--ink)}
@@ -86,37 +86,68 @@ select#theme:focus-visible{outline:2px solid var(--accent)}
 .rows .level{display:flex;align-items:baseline;gap:.571rem;padding:1.429rem .571rem .429rem;border-bottom:1px solid var(--rule);font-family:var(--display);font-size:1.143rem;color:var(--ink)}
 .rows .level small{font-family:var(--body);font-size:.857rem;color:var(--ink-2)}
 .row{border-bottom:1px solid var(--rule)}
-.row > button{display:grid;grid-template-columns:auto 10rem minmax(0,1fr);gap:.286rem 1.143rem;align-items:baseline;width:100%;text-align:start;background:none;border:0;
-  color:var(--ink);font:inherit;padding:1rem .571rem;cursor:pointer}
-.row > button:hover{background:var(--panel)}
-.row > button:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
-.row .span{grid-column:2;grid-row:1;font-size:.857rem;letter-spacing:.06em;color:var(--accent);font-variant-numeric:tabular-nums}
-.row h2{grid-column:3;grid-row:1;font-size:1.429rem;line-height:1.2}
-.row .brief{grid-column:2/4;grid-row:2;color:var(--ink-2);font-size:1rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
-.row .chev{grid-column:1;grid-row:1/3;align-self:center;width:0;height:0;border:5px solid transparent;border-inline-start:6px solid var(--ink-2);transition:transform .15s}
-.row > button[aria-expanded="true"] .chev{transform:rotate(90deg)}
-:root[dir="rtl"] .row > button[aria-expanded="true"] .chev{transform:rotate(-90deg)}
-.row > button[aria-expanded="true"] .brief{visibility:hidden}
-.row .detail{display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:1.429rem;padding:0 .571rem 1.286rem}
-.row .detail p{margin:0;max-width:62ch}
-.row .detail .meta{display:flex;gap:.857rem;font-size:.857rem;color:var(--ink-2);margin-top:.857rem}
-.row .detail .open{display:inline-block;margin-top:1rem;background:var(--ink);color:var(--paper);text-decoration:none;padding:.5rem 1rem;border-radius:4px;font-size:1rem}
-.row .detail .open:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
-.row .cover{aspect-ratio:16/10;background:var(--paper-2);border:1px solid var(--rule);display:grid;place-items:center;overflow:hidden}
-.row .cover picture{display:block;width:100%;height:100%}
-.row .cover img{width:100%;height:100%;object-fit:cover;display:block}
+/* a row is the link to its story: one click opens it */
+.row > a{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:.143rem 1.143rem;align-items:baseline;color:var(--ink);text-decoration:none;padding:.714rem .571rem;box-shadow:inset 3px 0 0 transparent}
+:root[dir="rtl"] .row > a{box-shadow:inset -3px 0 0 transparent}
+.row > a:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
+.row > a.on{background:var(--panel);box-shadow:inset 3px 0 0 var(--accent)}
+:root[dir="rtl"] .row > a.on{box-shadow:inset -3px 0 0 var(--accent)}
+.row h2{grid-column:1;grid-row:1;font-size:1.286rem;line-height:1.25}
+.row .span{grid-column:2;grid-row:1;font-size:.857rem;letter-spacing:.04em;color:var(--ink-2);font-variant-numeric:tabular-nums;white-space:nowrap}
+/* a wide screen shows the summary beside the list, a narrow one under each title */
+.row .brief{display:none;grid-column:1/3;grid-row:2;color:var(--ink-2);font-size:1rem}
+.stage{position:sticky;top:.857rem;display:grid;gap:1.286rem;min-width:0}
+.place{width:min(100%,30rem,42vh);aspect-ratio:1;margin-inline:auto;border-radius:50%;overflow:hidden;background:var(--paper-2)}
+.preview{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:1.286rem;align-items:start;color:var(--ink);text-decoration:none}
+/* the cover fills its column at the picture's own shape, so a portrait stands tall and nothing is cut from it */
+.preview .cover{background:var(--paper-2);border:1px solid var(--rule);display:grid;place-items:center;overflow:hidden}
+.preview .cover picture{display:block;width:100%}
+.preview .cover img{width:100%;height:auto;display:block}
+.preview .cover:not(:has(img)){aspect-ratio:16/10}
+.preview .cover span{font-family:var(--display);font-size:1.286rem;color:var(--ink-2);padding:.857rem;text-align:center}
+.preview .text{display:grid;gap:.357rem;min-width:0}
+.preview .span{font-size:.857rem;letter-spacing:.06em;color:var(--accent);font-variant-numeric:tabular-nums}
+.preview h2{font-size:1.429rem;line-height:1.2}
+.preview p{margin:0;color:var(--ink-2);font-size:1rem}
+.preview .meta{display:flex;flex-wrap:wrap;gap:.286rem .857rem;font-size:.857rem;color:var(--ink-2)}
+/* with no view of the engine's above it, the cover has the stage's whole width, and its text comes under it */
+.stage.plain .preview{grid-template-columns:minmax(0,1fr);gap:1rem}
+/* A wide screen holds the whole page: the header, the story in hand and the footer stay put, and the list of stories
+   alone scrolls. A window too low for that scrolls as a page, as a narrow one does. */
+@media (min-width:901px) and (min-height:561px){
+  html,body{height:100%}
+  body{overflow:hidden}
+  .wrap{height:100%;gap:1.286rem}
+  .home{flex:1;min-height:0;align-items:stretch;grid-template-rows:minmax(0,1fr)}
+  .list{min-height:0}
+  .rows{flex:1;min-height:0;overflow-y:auto;border-bottom:1px solid var(--rule)}
+  .row:last-child{border-bottom:0}
+  /* the globe, then the cover in the room that is left: a tall cover is as tall as that room and no taller */
+  .stage{position:static;grid-template-rows:auto minmax(0,1fr);min-height:0}
+  .preview{grid-template-rows:minmax(0,1fr);min-height:0}
+  .preview .cover{display:flex;align-items:center;justify-content:center;min-height:0;height:100%;background:none;border:0}
+  .preview .cover picture{display:contents}
+  .preview .cover img{width:auto;max-width:100%;max-height:100%;border:1px solid var(--rule)}
+  .preview .cover:not(:has(img)){background:var(--paper-2);border:1px solid var(--rule);align-items:center;justify-content:center}
+  .preview .text{align-content:center;overflow-y:auto;max-height:100%}
+  .stage.plain{grid-template-rows:minmax(0,1fr)}
+  .stage.plain .preview{grid-template-rows:auto minmax(0,1fr);align-content:start}
+  .stage.plain .preview .cover{height:auto}
+  .stage.plain .preview .cover img{max-height:56vh}
+  .stage.plain .preview .text{align-content:start}
+}
+@media (max-width:900px){
+  .home{grid-template-columns:minmax(0,1fr)}
+  .stage{display:none}
+  .row > a{padding-block:1rem}
+  .row > a.on,:root[dir="rtl"] .row > a.on{background:none;box-shadow:none} /* no story is in hand where none is shown beside the list */
+  .row h2{grid-column:1/3;grid-row:2}
+  .row .span{grid-column:1/3;grid-row:1;color:var(--accent)}
+  .row .brief{display:block;grid-row:3}
+}
 .credit{font-size:.857rem;color:var(--ink-2);border-top:1px solid var(--rule);padding-top:.714rem}
 .credit a{color:inherit}
 html:lang(ko){word-break:keep-all}
-.row .cover span{font-family:var(--display);font-size:1.571rem;color:var(--ink-2);padding:.857rem;text-align:center}
-@media (max-width:640px){
-  .row > button{grid-template-columns:auto minmax(0,1fr)}
-  .row .span{grid-column:2;grid-row:1}
-  .row h2{grid-column:2;grid-row:2}
-  .row .brief{grid-column:2;grid-row:3}
-  .row .chev{grid-column:1;grid-row:1/4}
-  .row .detail{grid-template-columns:1fr}
-}
 </style>
 </head>
 <body>
@@ -138,9 +169,14 @@ html:lang(ko){word-break:keep-all}
     </div>
   </header>
   <p class="intro" id="intro"></p>
-  <div class="listbar"><input type="search" id="search" autocomplete="off" spellcheck="false"><button type="button" id="toggle-all"></button></div>
-  <div class="levels" id="levels" role="group" hidden></div>
-  <ul class="rows" id="rows"></ul>
+  <div class="home">
+    <div class="list">
+      <div class="listbar"><input type="search" id="search" autocomplete="off" spellcheck="false"></div>
+      <div class="levels" id="levels" role="group" hidden></div>
+      <ul class="rows" id="rows"></ul>
+    </div>
+    <div class="stage" id="stage"><div class="place" id="place"></div><a class="preview" id="preview"></a></div>
+  </div>
   <footer class="credit" id="credit"></footer>
 </div>
 <script>
@@ -156,7 +192,6 @@ document.documentElement.dataset.palette = palette;
 let mode = pref('mode', MODES, 'auto');
 setModeAttr(mode);
 const L = field => pick(field, lang, S.defaultLanguage);
-const open = new Set();
 // search: a case insensitive substring of the title in the current language, folded by that language's rules
 let query = '';
 // the level the reader chose to see alone, on a site that has levels
@@ -165,7 +200,29 @@ const visible = () => {
   const q = query.trim().toLocaleLowerCase(lang), list = level ? S.stories.filter(s => s.level === level) : S.stories;
   return q ? list.filter(s => L(s.title).toLocaleLowerCase(lang).includes(q)) : list;
 };
-const allOpen = () => visible().every(s => open.has(s.id));
+// The story in hand: the one under the pointer or the keyboard, else the first one listed. The stage beside the list
+// shows its cover and summary, and the engine's view of it, such as a globe that turns to where it happened.
+let active = null, view = null, turning = null;
+const wide = matchMedia('(min-width: 901px)');
+function show(id, now){
+  const s = S.stories.find(x => x.id === id); if (!s) return;
+  const moved = active !== id; active = id;
+  for (const a of $('rows').querySelectorAll('a[data-id]')) a.classList.toggle('on', a.dataset.id === id);
+  const p = $('preview'); p.href = storyLink(s.id, storyLang(s));
+  p.innerHTML = `<span class="cover">${s.cover ? `<picture>${s.coverDark && mode === 'auto' ? `<source srcset="${esc(s.coverDark)}" media="(prefers-color-scheme: dark)">` : ''}<img src="${esc(mode === 'dark' && s.coverDark ? s.coverDark : s.cover)}" alt=""></picture>` : `<span>${esc(L(s.title))}</span>`}</span>
+    <span class="text"><span class="span">${esc(L(s.span))}</span><h2>${esc(L(s.title))}</h2><p>${esc(L(s.summary))}</p>
+    <span class="meta"><span>${num(s.pages, S.ui[lang], lang)} ${esc(plural(S.ui[lang].pages, s.pages, lang))}</span><span>${esc(s.languages.map(l => S.ui[l]?.name ?? l).join(', '))}</span></span></span>`;
+  // the engine's view follows after a short wait, so it does not spin as the pointer crosses the list
+  if (view && (moved || now)) { clearTimeout(turning); turning = setTimeout(() => view.show(s.place ?? null, s), now ? 0 : 150); }
+}
+// The engine's script takes the box and the stories from here, and hands back its view: { show(place, story) }.
+window.KITAP_HOME = { mount: $('place'), config: S.home?.config ?? null, view(v){ view = v; const s = S.stories.find(x => x.id === active); if (s) v.show(s.place ?? null, s); } };
+// its libraries and its script come after the page has loaded, in order, and only where the stage shows
+function loadView(){
+  if (!S.home || loadView.done || !wide.matches) return;
+  loadView.done = true;
+  for (const src of S.home.scripts) { const el = document.createElement('script'); el.src = src; el.async = false; document.head.appendChild(el); }
+}
 function render(){
   document.documentElement.lang = lang; document.documentElement.dir = S.ui[lang].dir;
   document.title = L(S.title);
@@ -187,7 +244,6 @@ function render(){
   $('layout-label').textContent = S.ui[lang].layout; $('layouts').setAttribute('aria-label', S.ui[lang].layout);
   $('layouts').innerHTML = layoutButtons(S.ui[lang], pref('layout', LAYOUTS, 'center'));
   $('search').placeholder = S.ui[lang].search_stories; $('search').setAttribute('aria-label', S.ui[lang].search_stories);
-  $('toggle-all').textContent = toggleLabel(S.ui[lang], allOpen());
   $('credit').innerHTML = credit(S.ui[lang]); $('credit').hidden = !S.credit;
   $('levels').hidden = !S.levels;
   if (S.levels) {
@@ -197,38 +253,26 @@ function render(){
       .map(v => `<button type="button" data-level="${esc(v.id)}" aria-pressed="${(level ?? '') === v.id}">${esc(v.name)}</button>`).join('');
   }
   const shown = visible();
-  $('toggle-all').hidden = !shown.length;
   if (!shown.length) { $('rows').innerHTML = `<li class="empty">${esc(S.ui[lang].no_match.replace('{q}', query.trim()))}</li>`; return; }
   // a site with levels lists each level under its name, with the level's stories by title
-  let i = -1;
   $('rows').innerHTML = byLevel(shown, S.levels, lang, S.defaultLanguage).map(g => (g.level ? `
-    <li class="level">${esc(L(g.level.name))} <small>${num(g.stories.length, S.ui[lang], lang)}</small></li>` : '') + g.stories.map(s => (i++, `
+    <li class="level">${esc(L(g.level.name))} <small>${num(g.stories.length, S.ui[lang], lang)}</small></li>` : '') + g.stories.map(s => `
     <li class="row">
-      <button type="button" aria-expanded="${open.has(s.id)}" aria-controls="d-${i}" data-id="${esc(s.id)}">
-        <span class="span">${esc(L(s.span))}</span><h2>${esc(L(s.title))}</h2><span class="chev"></span>
+      <a href="${storyLink(s.id, storyLang(s))}" data-id="${esc(s.id)}">
+        <span class="span">${esc(L(s.span))}</span><h2>${esc(L(s.title))}</h2>
         <span class="brief">${esc(L(s.summary))}</span>
-      </button>
-      <div class="detail" id="d-${i}" ${open.has(s.id) ? '' : 'hidden'}>
-        <div>
-          <p>${esc(L(s.summary))}</p>
-          <div class="meta"><span>${num(s.pages, S.ui[lang], lang)} ${esc(plural(S.ui[lang].pages, s.pages, lang))}</span><span>${esc(s.languages.map(l => S.ui[l]?.name ?? l).join(', '))}</span></div>
-          <a class="open" href="${storyLink(s.id, storyLang(s))}">${esc(S.ui[lang].open)}</a>
-        </div>
-        <div class="cover">${s.cover ? `<picture>${s.coverDark && mode === 'auto' ? `<source srcset="${esc(s.coverDark)}" media="(prefers-color-scheme: dark)">` : ''}<img src="${esc(mode === 'dark' && s.coverDark ? s.coverDark : s.cover)}" alt=""></picture>` : `<span>${esc(L(s.title))}</span>`}</div>
-      </div>
-    </li>`)).join('')).join('');
+      </a>
+    </li>`).join('')).join('');
+  show(shown.some(s => s.id === active) ? active : byLevel(shown, S.levels, lang, S.defaultLanguage)[0].stories[0].id);
 }
 $('levels').addEventListener('click', e => {
   const b = e.target.closest('button[data-level]'); if (!b) return;
   level = b.dataset.level || null; render();
 });
-$('rows').addEventListener('click', e => {
-  const b = e.target.closest('button[data-id]'); if (!b) return;
-  const id = b.dataset.id; open.has(id) ? open.delete(id) : open.add(id);
-  b.setAttribute('aria-expanded', open.has(id)); $(b.getAttribute('aria-controls')).hidden = !open.has(id);
-  $('toggle-all').textContent = toggleLabel(S.ui[lang], allOpen());
-});
-$('toggle-all').onclick = () => { const all = allOpen(); visible().forEach(s => all ? open.delete(s.id) : open.add(s.id)); render(); };
+// the pointer over a row, or the keyboard on it, takes that story in hand
+const inHand = e => { const a = e.target.closest?.('a[data-id]'); if (a && a.dataset.id !== active) show(a.dataset.id); };
+$('rows').addEventListener('mouseover', inHand);
+$('rows').addEventListener('focusin', inHand);
 $('search').oninput = e => { query = e.target.value; render(); };
 $('search').onkeydown = e => { if (e.key === 'Escape' && query) { e.target.value = query = ''; render(); } };
 $('theme').onchange = e => { palette = e.target.value; applyPalette(palette); };
@@ -240,6 +284,9 @@ document.addEventListener('click', e => { if (!$('settings').hidden && !e.target
 document.addEventListener('keydown', e => { if (e.key === 'Escape') showSettings(false); });
 $('lang').onchange = e => { lang = e.target.value; savePref('lang', lang); setRoute([lang], false); render(); };
 render(); setRoute([lang], false);
+$('stage').hidden = !S.stories.length; $('place').hidden = !S.home; $('stage').classList.toggle('plain', !S.home);
+if (document.readyState === 'complete') loadView(); else addEventListener('load', loadView);
+wide.addEventListener('change', loadView);
 </script>
 </body>
 </html>

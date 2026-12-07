@@ -185,22 +185,13 @@ export function siteFiles({ shell, data: S, image: imageIn = null, site: siteIn,
     // the same order as the main page's script gives: by level where the site has levels, then by title
     const groups = !S.levels ? [{ level: null, stories: S.stories }]
       : S.levels.map(level => ({ level, stories: S.stories.filter(s => s.level === level.id).sort((a, b) => L(a.title).localeCompare(L(b.title), lang)) })).filter(g => g.stories.length);
-    let i = -1;
     const rows = groups.map(g => (g.level ? `
-    <li class="level">${esc(L(g.level.name))} <small>${num(g.stories.length, T, lang)}</small></li>` : '') + g.stories.map(s => (i++, `
+    <li class="level">${esc(L(g.level.name))} <small>${num(g.stories.length, T, lang)}</small></li>` : '') + g.stories.map(s => (`
     <li class="row">
-      <button type="button" aria-expanded="false" aria-controls="d-${i}" data-id="${esc(s.id)}">
-        <span class="span">${esc(L(s.span))}</span><h2>${esc(L(s.title))}</h2><span class="chev"></span>
+      <a href="${esc(s.id)}/${storyLang(s, lang)}/" data-id="${esc(s.id)}">
+        <span class="span">${esc(L(s.span))}</span><h2>${esc(L(s.title))}</h2>
         <span class="brief">${esc(L(s.summary))}</span>
-      </button>
-      <div class="detail" id="d-${i}" hidden>
-        <div>
-          <p>${esc(L(s.summary))}</p>
-          <div class="meta"><span>${num(s.pages, T, lang)} ${esc(plural(T.pages, s.pages, lang))}</span><span>${esc(s.languages.map(l => S.ui[l]?.name ?? l).join(', '))}</span></div>
-          <a class="open" href="${esc(s.id)}/${storyLang(s, lang)}/">${esc(T.open)}</a>
-        </div>
-        <div class="cover">${s.cover ? `<picture>${s.coverDark ? `<source srcset="${esc(s.coverDark)}" media="(prefers-color-scheme: dark)">` : ''}<img src="${esc(s.cover)}" alt=""></picture>` : `<span>${esc(L(s.title))}</span>`}</div>
-      </div>
+      </a>
     </li>`)).join('')).join('');
     let html = fill(shell, '<html lang="en">', `<html lang="${lang}" dir="${T.dir}">`);
     html = fill(html, '<!--__HEAD__-->', head({ base, title: L(S.title), description: describe(L(S.intro)), lang, site,
@@ -208,6 +199,8 @@ export function siteFiles({ shell, data: S, image: imageIn = null, site: siteIn,
     html = fill(html, '<h1 id="title"></h1>', `<h1 id="title">${esc(L(S.title))}</h1>`);
     html = fill(html, '<p class="intro" id="intro"></p>', `<p class="intro" id="intro">${esc(L(S.intro))}</p>`);
     html = fill(html, '<ul class="rows" id="rows"></ul>', `<ul class="rows" id="rows">${rows}</ul>`);
+    // a site whose engine has no view on the main page shows the story in hand alone, with no empty box above it
+    if (!S.home) html = fill(html, '<div class="place" id="place"></div>', '<div class="place" id="place" hidden></div>');
     return fill(html, 'const SITE = null;', `const ROUTE = ${scriptJson(bare ? null : { lang })};\nconst SITE = ${scriptJson(S)};`);
   };
   files['index.html'] = main(def, './', true);

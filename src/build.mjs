@@ -620,10 +620,16 @@ function buildIndex(p, cards, site, engine) {
     if (site.levels && c.level && !site.levels.includes(c.level)) fail(at, `level is "${c.level}", site.yaml lists the levels ${site.levels.join(', ')}`);
     if (!site.levels && c.level) fail(at, `level is "${c.level}", and site.yaml lists no levels: add levels: [${c.level}] to site.yaml`);
   }
+  const placeOf = dir => {
+    const file = [path.join(p.content, dir, 'story.yaml'), path.join(p.root, dir, 'story.yaml')].find(exists);
+    try { return file ? engine.home.place(p.loadYaml(file)) ?? null : null; } catch { return null; }
+  };
   const data = {
     title: T(site.title, 'site.title'), intro: site.intro ? T(site.intro, 'site.intro') : {},
     languages: langs, defaultLanguage: defaultLang, ui, repository: site.repository ?? null, credit: site.credit !== false, icons: { settings: iconSvg('settings', 'site.yaml'), languages: iconSvg('languages', 'site.yaml') },
-    stories: order.map(id => { const { dir, i18n, objects, folderI18n, pageTexts, localKeys, redirects, tree, coverOg, ...card } = cards.find(c => c.id === id); return card; }),
+    // place is what the engine's view on the main page shows for the story, read from its story.yaml at each build
+    stories: order.map(id => { const { dir, i18n, objects, folderI18n, pageTexts, localKeys, redirects, tree, coverOg, ...card } = cards.find(c => c.id === id); return site.home && engine.home.place ? { ...card, place: placeOf(dir) } : card; }),
+    home: site.home ?? null,
     themes: themeList(site.themes, ui, langs), defaultTheme: site.theme, levels: site.levels ? levelList(site.levels, ui, langs) : null,
   };
   for (const [lang, r] of Object.entries(report())) {
@@ -829,6 +835,10 @@ export function buildPages({ root = process.cwd(), log = console.log, strict = f
     '<script defer src="../kitap.js"></script>', `${first}<script defer src="../kitap.js"></script>${last}`);
   writeFile(path.join(p.dist, 'kitap.js'), APP_JS);
   if (engineJs) writeFile(path.join(p.dist, `${e.id}.js`), engineJs);
+  // the engine's view on the main page: the libraries it names and its script, which the main page adds once it has loaded
+  const homeJs = e.home?.script ? fs.readFileSync(e.home.script instanceof URL ? fileURLToPath(e.home.script) : e.home.script, 'utf8') : null;
+  if (homeJs) writeFile(path.join(p.dist, `${e.id}-home.js`), homeJs);
+  site.home = homeJs ? { scripts: [...vendorPaths.filter(f => !e.home.libraries || e.home.libraries.some(n => f.startsWith(`vendor/${n.split('/').pop()}@`))), `${e.id}-home.js?v=${version(homeJs)}`], config: e.home.config?.() ?? null } : null;
   if (e.client?.styles) writeFile(path.join(p.dist, `${e.id}.css`), fs.readFileSync(e.client.styles instanceof URL ? fileURLToPath(e.client.styles) : e.client.styles, 'utf8'));
   const cards = [], records = [];
   for (const s of story ? [story] : stories) {

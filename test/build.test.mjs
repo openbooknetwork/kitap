@@ -405,3 +405,20 @@ test('shared/images.yaml: a bad value, a name it does not give, a loop of names 
   fs.appendFileSync(path.join(root, story, 'story.yaml'), '\ncover: harbour-view\n');
   await assert.rejects(make(root), /cover: "harbour-view" is given none in shared\/images\.yaml, and a cover shows an image/);
 });
+
+test('the main page lists each story as a link to it, and an engine with a view of its own shows the story in hand there', async () => {
+  const root = copy();
+  make(root);
+  let html = read(root, 'dist/en/index.html');
+  assert.ok(html.includes('<a href="first-story/en/" data-id="first-story">'), 'a row is the link to its story, so one click opens it');
+  assert.ok(html.includes('"home":null') && html.includes('id="place" hidden'), 'an engine without a view leaves its box out');
+  assert.ok(!fs.existsSync(path.join(root, 'dist/plain-home.js')));
+  // the view: a script the main page adds once it has loaded, and what it shows for each story, from the story.yaml
+  fs.writeFileSync(path.join(root, 'home.js'), 'window.KITAP_HOME.view({ show() {} });\n');
+  make(root, { engine: { ...plain, home: { script: path.join(root, 'home.js'), libraries: [], place: story => ({ of: story.id }), config: () => ({ data: 'vendor/x.json' }) } } });
+  html = read(root, 'dist/en/index.html');
+  assert.match(html, /"home":\{"scripts":\["plain-home\.js\?v=[0-9a-f]+"\],"config":\{"data":"vendor\/x\.json"\}\}/);
+  assert.ok(html.includes('"place":{"of":"first-story"}'), 'each story carries what the view shows for it');
+  assert.ok(html.includes('<div class="place" id="place"></div>'), 'the view has its box');
+  assert.equal(read(root, 'dist/plain-home.js'), 'window.KITAP_HOME.view({ show() {} });\n');
+});

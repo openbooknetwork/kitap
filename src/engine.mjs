@@ -21,6 +21,9 @@ export function loadEngine(root, id) {
 }
 
 // An engine module has an id and the hooks the build calls; what it leaves out is filled with no-ops.
+// home is the engine's view on the main page, beside the list of stories: { script, libraries, place(story), config() }.
+// script is the file the main page adds once it has loaded, after the libraries it names among client.libraries;
+// place gives what the view shows for one story from its story.yaml, and config what the script needs once.
 export function checkEngine(e, from) {
   if (!e || typeof e !== 'object' || !e.id) throw new Error(`${from}: an engine module exports an object with an id and its hooks`);
   if (e.checked) return e;
@@ -28,6 +31,6 @@ export function checkEngine(e, from) {
   return {
     checked: true, id: e.id, schemas: e.schemas ?? {}, ui: e.ui ?? null, client: e.client ?? {}, vendor: e.vendor ?? null, dir: e.dir ?? null,
     read: { story: read.story ?? (() => ({})), folder: read.folder ?? (() => {}), include: read.include ?? null, prepare: read.prepare ?? null, page: read.page ?? (() => ({ data: {} })), finish: read.finish ?? (() => ({})) },
-    bundle: e.bundle ?? (() => ({ data: {} })), objects: e.objects ?? (() => ({ groups: {} })), site: e.site ?? (() => {}), make: e.make ?? null, describeObjects: e.describeObjects ?? null,
+    home: e.home ?? null, bundle: e.bundle ?? (() => ({ data: {} })), objects: e.objects ?? (() => ({ groups: {} })), site: e.site ?? (() => {}), make: e.make ?? null, describeObjects: e.describeObjects ?? null,
   };
 }

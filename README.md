@@ -168,6 +168,7 @@ export default {
   make({ stories, cache, out, log }) {}, // writes each object to out/<key>, for --local-assets and upload
   site({ root, cache, strict, log, stories, fail }) {}, // checks across the stories before the build
   describeObjects(keys) {},            // the objects in words, for messages
+  home: { script: URL, libraries: [pkg], place(story) {}, config() {} }, // the engine's view on the main page
 };
 ```
 
@@ -186,6 +187,15 @@ belongs with the text, such as a battle's card. `showText(el)` switches a phone 
 `hint` string back.
 The shell styles callouts an engine draws in `el.map`: a `.callouts` layer of `.co` name boxes over an SVG of lines,
 with `.callouts-on` on `el.map` hiding the markers' own names.
+
+The main page lists the stories, each row a link to its story, and beside the list shows the story in hand: the one
+under the pointer or the keyboard, with its cover and summary. A wide screen holds the whole page and the list alone
+scrolls; a narrow one shows each summary under its title. An engine with `home` has a box above the cover for a view
+of its own, such as a globe. `place(story)` gives what the view shows for one story from its story.yaml, read at
+every build, and `config()` what the script needs once. The main page adds the libraries `home.libraries` names
+among `client.libraries`, then `script`, once it has loaded and only on a wide screen. The script takes
+`window.KITAP_HOME`: `mount` is the box, `config` the engine's own, and `view({ show(place, story) })` hands back
+the view, which the page calls for the story in hand, a moment after the pointer settles on it.
 
 The test engine in `test/engines/plain.mjs` shows the least an engine needs.
 
