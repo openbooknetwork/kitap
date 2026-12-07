@@ -47,6 +47,10 @@ layout_right: "Văn bản bên phải"
 follows: "Câu chuyện này nối tiếp {story}."
 next_story: "Câu chuyện tiếp theo: {story}"
 all_levels: "Tất cả cấp độ"
+glossary: Bảng thuật ngữ
+glossary_terms: Thuật ngữ
+glossary_entry: Mục từ
+glossary_appears: Xuất hiện ở
 levels:
   beginner: "Cơ bản"
   intermediate: "Trung cấp"

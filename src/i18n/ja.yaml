@@ -47,6 +47,10 @@ layout_right: "本文を右に"
 follows: "このストーリーは「{story}」の続きです。"
 next_story: "次のストーリー：{story}"
 all_levels: "すべてのレベル"
+glossary: 用語集
+glossary_terms: 用語
+glossary_entry: 項目
+glossary_appears: 登場するページ
 levels:
   beginner: "初級"
   intermediate: "中級"

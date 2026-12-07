@@ -47,6 +47,10 @@ layout_right: "Текст справа"
 follows: "Эта история продолжает: {story}."
 next_story: "Следующая история: {story}"
 all_levels: "Все уровни"
+glossary: Глоссарий
+glossary_terms: Термины
+glossary_entry: Статья
+glossary_appears: Встречается в
 levels:
   beginner: "Начальный"
   intermediate: "Средний"

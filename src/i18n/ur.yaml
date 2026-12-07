@@ -47,6 +47,10 @@ layout_right: "متن دائیں طرف"
 follows: "یہ کہانی {story} کے بعد آتی ہے۔"
 next_story: "اگلی کہانی: {story}"
 all_levels: "تمام سطحیں"
+glossary: فرہنگ
+glossary_terms: اصطلاحات
+glossary_entry: اندراج
+glossary_appears: ان صفحات پر
 levels:
   beginner: "ابتدائی"
   intermediate: "درمیانی"

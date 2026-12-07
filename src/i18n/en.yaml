@@ -47,6 +47,10 @@ layout_right: Text on the right
 follows: "This story follows {story}."
 next_story: "Next story: {story}"
 all_levels: All levels
+glossary: Glossary
+glossary_terms: Terms
+glossary_entry: Entry
+glossary_appears: Appears on
 levels:
   beginner: Beginner
   intermediate: Intermediate

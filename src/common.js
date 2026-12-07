@@ -42,9 +42,9 @@ const pathParts = () => {
   const base = new URL(document.baseURI).pathname, p = decodeURIComponent(location.pathname);
   return p.startsWith(base) ? p.slice(base.length).split('/').filter(s => s && s !== 'index.html') : [];
 };
-function setRoute(parts, push) {
+function setRoute(parts, push, hash = '') {
   if (isFile) return;
-  const url = new URL(parts.map(encodeURIComponent).join('/') + '/', document.baseURI).href;
+  const url = new URL(parts.map(encodeURIComponent).join('/') + '/', document.baseURI).href + hash;
   if (url !== location.href) (push ? history.pushState : history.replaceState).call(history, null, '', url);
 }
 

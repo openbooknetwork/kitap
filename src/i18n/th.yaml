@@ -47,6 +47,10 @@ layout_right: "ข้อความด้านขวา"
 follows: "เรื่องนี้ต่อจาก {story}"
 next_story: "เรื่องถัดไป: {story}"
 all_levels: "ทุกระดับ"
+glossary: อภิธานศัพท์
+glossary_terms: คำศัพท์
+glossary_entry: รายการ
+glossary_appears: ปรากฏใน
 levels:
   beginner: "เริ่มต้น"
   intermediate: "ปานกลาง"

@@ -81,7 +81,51 @@ html:lang(th) .place{white-space:nowrap}
   :root[data-layout="left"] .stage,:root[data-layout="right"] nav.pages{grid-area:1/3}
   :root:is([data-layout="left"],[data-layout="right"]) .app{direction:ltr}
   :root[dir="rtl"]:is([data-layout="left"],[data-layout="right"]) .app > *{direction:rtl}
+  /* the centre layout names its cells too, so the entry column can take one */
+  :root:not([data-layout="left"],[data-layout="right"]) nav.pages{grid-area:1/1}
+  :root:not([data-layout="left"],[data-layout="right"]) .stage{grid-area:1/2}
+  :root:not([data-layout="left"],[data-layout="right"]) aside.story{grid-area:1/3}
+  /* The entry of a bound word stands to the right of the text. Nothing is resized for it: the text steps over the
+     edge of the picture beside it and the entry takes the text's place, so the picture, its engine and the
+     contents list keep their size. Where the picture is already to the right of the text, the entry lies over
+     the picture's near edge instead. */
+  :root aside.story.entry{z-index:6}
+  :root:not([data-layout="left"]) body.entry-open aside.story:not(.entry){justify-self:end;width:clamp(320px,23vw,520px);z-index:6;background:var(--paper);
+    padding-inline-start:1.143rem;border-inline-start:1px solid var(--rule);box-shadow:-6px 0 14px -6px rgba(0,0,0,.3)}
+  :root:not([data-layout="left"],[data-layout="right"]) body.entry-open aside.story:not(.entry){grid-area:1/2}
+  :root:not([data-layout="left"],[data-layout="right"]) aside.story.entry{grid-area:1/3}
+  :root[data-layout="right"] body.entry-open aside.story:not(.entry){grid-area:1/1}
+  :root[data-layout="right"] aside.story.entry{grid-area:1/2}
+  :root[data-layout="left"] aside.story.entry{grid-area:1/3;justify-self:start;width:clamp(320px,23vw,520px);box-shadow:6px 0 14px -6px rgba(0,0,0,.3)}
+  /* right to left the centre layout mirrors its columns, and so its shadow; the other two keep their sides */
+  :root[dir="rtl"]:not([data-layout="left"],[data-layout="right"]) body.entry-open aside.story:not(.entry){box-shadow:6px 0 14px -6px rgba(0,0,0,.3)}
+  /* the glossary: the contents, the list of terms, and the entry where a page has its picture and its text */
+  :root body[data-view="glossary"] .app{grid-template-columns:clamp(220px,15vw,300px) clamp(200px,15vw,300px) minmax(0,1fr)}
+  :root[data-layout="right"] body[data-view="glossary"] .app{grid-template-columns:minmax(0,1fr) clamp(200px,15vw,300px) clamp(220px,15vw,300px)}
+  :root body[data-view="glossary"] nav.terms{grid-area:1/2;border-inline-start:1px solid var(--rule);padding-inline-start:1.143rem}
+  :root body[data-view="glossary"] aside.story{grid-area:1/3}
+  :root[data-layout="right"] body[data-view="glossary"] aside.story{grid-area:1/1}
+  :root body[data-view="glossary"] aside.story{border-inline-start:1px solid var(--rule);padding-inline-start:1.143rem}
+  body[data-view="glossary"] .ctl{display:none}
 }
+/* the glossary: a bound word, the entry beside a page, the list of terms */
+aside.story a.term{color:inherit;text-decoration:underline solid var(--accent);text-decoration-thickness:1.5px;text-underline-offset:.2em;background:color-mix(in srgb,var(--accent) 10%,transparent);border-radius:2px;cursor:pointer}
+aside.story a.term:hover,aside.story a.term:focus-visible,aside.story a.term[aria-expanded="true"]{background:color-mix(in srgb,var(--accent) 28%,transparent);outline:none}
+aside.story.entry .text{background:var(--panel);border:1px solid var(--rule);padding:0 1rem 1rem}
+aside.story .entry-head{position:sticky;top:0;z-index:1;display:flex;align-items:center;justify-content:space-between;gap:.714rem;background:var(--panel);padding-block:.571rem}
+aside.story .entry-head button{min-height:max(40px,2.857rem);padding:0 .857rem;background:var(--ink);color:var(--paper);border:0;border-radius:6px;font:inherit;font-weight:600;cursor:pointer;display:inline-flex;align-items:center;gap:.357rem}
+aside.story .entry-head button svg{width:1rem;height:1rem}
+aside.story .entry-head button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+aside.story h2:focus{outline:none}
+aside.story .appears{padding-inline-start:1.286rem;margin:.429rem 0;font-size:.857rem}
+aside.story .appears a{color:var(--ink)}
+aside.story section.entry + section.entry{margin-top:1.714rem;border-top:1px solid var(--rule);padding-top:1rem}
+body[data-view="glossary"] .stage{display:none}
+nav.terms{overflow:auto;min-height:0}
+nav.terms a.pg{display:block;color:var(--ink);text-decoration:none;border-inline-start:2px solid transparent;padding:.429rem .714rem;line-height:1.3}
+nav.terms a.pg[aria-current]{border-inline-start-color:var(--accent);background:var(--panel)}
+nav.terms a.pg:focus-visible{outline:2px solid var(--accent)}
+nav.pages a.gl{margin-top:.571rem;border-top:1px solid var(--rule);padding-top:.714rem}
 .app{display:grid;grid-template-columns:clamp(220px,15vw,300px) minmax(0,1fr) clamp(320px,23vw,520px);gap:1.143rem;flex:1;min-height:0}
 nav.pages{overflow:auto;min-height:0}
 .where,nav.pages .sheet-head,.ctl .tabs{display:none}
@@ -268,7 +312,8 @@ aside.story .extra{display:none}
 .bc footer a:hover{color:var(--ink)}
 @media (max-width:640px){ .bc .sides{grid-template-columns:1fr} .bc .side + .side{box-shadow:none;border-top:1px solid var(--rule)} }
 /* lightbox */
-.lightbox{position:absolute;inset:0;background:rgba(20,18,14,.78);display:grid;place-items:center;padding:1.714rem;z-index:5}
+/* over the whole page: the text, the entry column and the glossary show images too */
+.lightbox{position:fixed;inset:0;background:rgba(20,18,14,.78);display:grid;place-items:center;padding:1.714rem;z-index:30}
 .lightbox figure{margin:0;max-width:min(45.714rem,100%);max-height:100%;display:flex;flex-direction:column;gap:.571rem}
 .lightbox img{max-width:100%;max-height:70vh;object-fit:contain;border:4px solid var(--panel);background:var(--panel)}
 .lightbox figcaption{color:#efe9da;font-size:.929rem;line-height:1.4}
@@ -367,6 +412,11 @@ aside.story .extra{display:none}
   .where button svg{width:1.143rem;height:1.143rem}
   .where button:focus-visible{outline:2px solid var(--accent)}
   nav.pages{display:none}
+  /* the glossary: the list of terms and the entry take turns, as the picture and the text do */
+  nav.terms{grid-row:2;grid-column:1;padding:.571rem .143rem 1.143rem}
+  body[data-view="glossary"][data-tab="text"] nav.terms{display:none}
+  /* the entry of a bound word lies over the text */
+  aside.story.entry .text{z-index:4;padding:0 .857rem 1.143rem}
   body.sheet{overflow:hidden}
   body.sheet nav.pages{display:block;position:fixed;inset:0;z-index:20;background:var(--paper);overflow:auto;
     padding:calc(.857rem + env(safe-area-inset-top, 0px)) 1.143rem calc(1.143rem + env(safe-area-inset-bottom, 0px))}
@@ -407,6 +457,7 @@ aside.story .extra{display:none}
 <main class="app">
   <div class="where" id="where"><div class="crumbs" id="crumbs"></div><div class="here" id="here"></div><button type="button" id="contents"></button></div>
   <nav class="pages" id="nav"></nav>
+  <nav class="terms" id="terms" hidden></nav>
   <section class="stage">
     <div id="map" class="map"></div>
     <div class="maptools"><button type="button" class="legend-btn" id="legend-btn"></button><div class="view" id="view" role="group"><button type="button" data-view="2d" aria-pressed="true"></button><button type="button" data-view="3d" aria-pressed="false"></button></div></div>
@@ -414,10 +465,6 @@ aside.story .extra{display:none}
     <div class="hl-label" id="hl-label" hidden></div>
     <div class="corner" id="corner"><button type="button" class="ask" id="ask" aria-expanded="false" aria-controls="askmenu" hidden></button><div class="credits" id="askmenu" hidden></div><div class="credit" id="credit"><span id="made"></span><button type="button" id="mapdata" aria-expanded="false" aria-controls="credits"></button><div class="credits" id="credits" hidden></div><button type="button" id="othersrc" aria-expanded="false" aria-controls="othercredits" hidden></button><div class="credits" id="othercredits" hidden></div></div></div>
     <div class="peek" id="peek" role="button" tabindex="0"><p id="peek-text"></p><span class="more" id="peek-more"></span><button type="button" class="close" id="peek-close">×</button></div>
-    <div class="lightbox" id="lightbox" hidden>
-      <figure><img id="lb-img" alt=""><figcaption id="lb-cap"></figcaption></figure>
-      <button type="button" id="lb-close"></button>
-    </div>
   </section>
   <aside class="story">
     <div class="text" id="story"></div>
@@ -428,7 +475,12 @@ aside.story .extra{display:none}
       <button id="next" type="button"></button>
     </footer>
   </aside>
+  <aside class="story entry" id="entry" hidden><div class="text" id="entry-text"></div></aside>
 </main>
+<div class="lightbox" id="lightbox" hidden>
+  <figure><img id="lb-img" alt=""><figcaption id="lb-cap"></figcaption></figure>
+  <button type="button" id="lb-close"></button>
+</div>
 
 
 <!--__SCRIPTS__-->

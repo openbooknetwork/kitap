@@ -1,7 +1,8 @@
 // The static HTML of every page in every language, with the head tags search engines and link previews read, and
 // the files crawlers ask for: sitemaps, robots.txt, llms.txt and each story as Markdown.
 // Paths are relative to the folder a page's <base> names. URLs are absolute and come from site.yaml's url.
-import { partsFor } from './parts.mjs';
+import { partsFor, GLOSSARY } from './parts.mjs';
+import { TERM, GLOSSARY_ID, termAnchor, termLink } from './sozluk.mjs';
 
 // a count in the language's digits, and an interface word in the plural form the count takes
 const num = (n, ui, l) => new Intl.NumberFormat(l, { numberingSystem: ui.digits ?? 'latn', useGrouping: false }).format(n);
@@ -76,25 +77,35 @@ export function siteContext({ url, title, languages, defaultLanguage }) {
 // names their folder, the pages of a chunk and whether the engine has a base part. texts and images are
 // per page id and language: the Markdown source, and the first image the text shows. links holds each image's
 // original and og:image links, absolute or from the site root, and coverImage is the id of the story's cover.
-export function storyFiles({ shell, bundle: B, texts, firstImages, links, coverImage = null, site: siteIn, engine = null, versions, build }) {
+export function storyFiles({ shell, bundle: B, texts, firstImages, links, coverImage = null, glossary = {}, site: siteIn, engine = null, versions, build }) {
   const site = { ...siteIn, title: B.site.title }, files = {}, id = B.id, langs = B.languages, def = B.defaultLanguage, pages = B.pages;
   const homeLang = l => site.langs.includes(l) ? l : site.defaultLang;
   // the Markdown file sits in the story folder, so a link from the site root goes one folder up
   const imageUrl = imgId => site.url ? site.abs(links[imgId].original) : /^(https?|data):/.test(links[imgId].original) ? links[imgId].original : `../${links[imgId].original}`;
   const ogImage = imgId => site.url && links[imgId].og ? site.abs(links[imgId].og) : null;
   const cover = coverImage ? ogImage(coverImage) : null;
-  const overviewAt = l => `${id}/${l}/`, stepAt = (l, pid) => `${id}/${l}/${pid}/`;
+  const overviewAt = l => `${id}/${l}/`, stepAt = (l, pid) => `${id}/${l}/${pid}/`, glossaryAt = l => `${id}/${l}/${GLOSSARY_ID}/`;
+  // the story's glossary entries by title in a language's order, [] for a story that binds no word
+  const terms = lang => Object.entries(B.glossary?.entries ?? {}).map(([tid, e]) => ({ id: tid, ...e }))
+    .sort((a, b) => pick(a.title, lang, def).localeCompare(pick(b.title, lang, def), lang) || (a.id < b.id ? -1 : 1));
 
   const nav = (lang, cur) => {
     const L = f => pick(f, lang, def);
     const walk = (nodes, depth) => nodes.map(n => n.type === 'page'
       ? `<a class="pg" href="${lang}/${pages[n.index].id}/" style="--depth:${depth}"${n.index === cur ? ' aria-current="page"' : ''}><span class="d">${esc(L(pages[n.index].date))}</span>${esc(L(pages[n.index].title))}</a>`
       : `<details open><summary style="--depth:${depth}">${esc(L(n.title))}</summary>${walk(n.children, depth + 1)}</details>`).join('');
-    return walk(B.tree, 0);
+    // the glossary stands under the pages, for a story whose pages bind a word
+    const last = B.glossary ? `<a class="pg gl" href="${lang}/${GLOSSARY_ID}/" data-page="${GLOSSARY_ID}"${cur === GLOSSARY ? ' aria-current="page"' : ''}>${esc(B.ui[lang].glossary)}</a>` : '';
+    return walk(B.tree, 0) + last;
   };
-  const page = ({ lang, base, route, headHtml, text, cur }) => {
+  const page = ({ lang, base, route, headHtml, text, cur, termList = null }) => {
     const L = f => pick(f, lang, def);
     let html = fill(shell, '<html lang="en">', `<html lang="${lang}" dir="${B.ui[lang].dir}">`);
+    // the glossary shows its list of terms where a page shows its picture
+    if (termList != null) {
+      html = fill(html, '<body>', '<body data-view="glossary">');
+      html = fill(html, '<nav class="terms" id="terms" hidden></nav>', `<nav class="terms" id="terms" aria-label="${esc(B.ui[lang].glossary_terms)}">${termList}</nav>`);
+    }
     // the page's own parts download beside the core and kitap.js, and the app runs them from the browser's copies
     const needs = route ? partsFor(route.lang, cur, build.chunk) : [];
     html = fill(html, '<!--__HEAD__-->', [headHtml, ...needs.map(n => `<link rel="preload" as="script" href="${build.id}/${n}.js">`)].join('\n'));
@@ -117,7 +128,8 @@ export function storyFiles({ shell, bundle: B, texts, firstImages, links, coverI
     const canonical = site.url ? site.abs(stepAt(lang, p.id)) : null;
     const image = firstImages[p.id]?.[lang] ? ogImage(firstImages[p.id][lang]) : cover;
     const sources = p.sources[lang].length ? `<h3>${esc(T.sources)}</h3><ol>${p.sources[lang].map(x => `<li dir="auto">${esc(x)}</li>`).join('')}</ol>` : '';
-    const beside = (j, label) => pages[j] ? `<a href="${lang}/${pages[j].id}/" data-page="${j}">${esc(label)}: ${esc(L(pages[j].title))}</a>` : '<span></span>';
+    const beside = (j, label) => pages[j] ? `<a href="${lang}/${pages[j].id}/" data-page="${j}">${esc(label)}: ${esc(L(pages[j].title))}</a>`
+      : j === pages.length && B.glossary ? `<a href="${lang}/${GLOSSARY_ID}/" data-page="${GLOSSARY_ID}">${esc(label)}: ${esc(T.glossary)}</a>` : '<span></span>';
     const text = `<div class="date">${esc(L(p.date))}</div><h2>${esc(L(p.title))}</h2>${p.html[lang]}${sources}<p class="steps">${beside(i - 1, T.prev)}${beside(i + 1, T.next)}</p>`;
     const title = `${L(p.title)} - ${L(B.title)}`;
     const jsonld = site.url && [
@@ -133,34 +145,59 @@ export function storyFiles({ shell, bundle: B, texts, firstImages, links, coverI
     const headHtml = head({ base, title, description, lang, site, canonical, alternates: at === 'story' ? [] : alternatesFor(site, langs, def, l => stepAt(l, p.id)), type: 'article', image, jsonld });
     return page({ lang, base, route: at === 'story' ? null : { lang, page: p.id }, headHtml, text, cur: i });
   };
+  // The glossary in one language: every entry under its anchor, so a bound word's link lands on its entry and the
+  // file reads without the script, which shows one entry at a time.
+  const glossaryPage = lang => {
+    const L = f => pick(f, lang, def), T = B.ui[lang], list = terms(lang);
+    const entry = e => {
+      const sources = e.sources[lang].length ? `<h3>${esc(T.sources)}</h3><ol>${e.sources[lang].map(x => `<li dir="auto">${esc(x)}</li>`).join('')}</ol>` : '';
+      const appears = e.pages.length ? `<h3>${esc(T.glossary_appears)}</h3><ul class="appears">${e.pages.map(i => `<li><a href="${lang}/${pages[i].id}/" data-page="${i}">${esc(L(pages[i].title))}</a></li>`).join('')}</ul>` : '';
+      return `<section class="entry" id="${esc(termAnchor(e.id))}"><h2>${esc(L(e.title))}</h2>${e.html[lang]}${sources}${appears}</section>`;
+    };
+    const text = `<div class="date">${esc(T.glossary)}</div>${list.map(entry).join('')}`;
+    const termList = list.map(e => `<a class="pg" href="${esc(termLink(lang, e.id))}" data-gterm="${esc(e.id)}">${esc(L(e.title))}</a>`).join('');
+    const title = `${T.glossary} - ${L(B.title)}`, canonical = site.url ? site.abs(glossaryAt(lang)) : null;
+    const headHtml = head({ base: '../../', title, description: describe(list.map(e => L(e.title)).join(', ')), lang, site, canonical, alternates: alternatesFor(site, langs, def, glossaryAt), type: 'article', image: cover });
+    return page({ lang, base: '../../', route: { lang, glossary: true }, headHtml, text, cur: GLOSSARY, termList });
+  };
+  if (B.glossary) for (const lang of langs) files[`${lang}/${GLOSSARY_ID}/index.html`] = glossaryPage(lang);
   files['index.html'] = step(0, def, 'story');
   for (const lang of langs) files[`${lang}/index.html`] = step(0, lang, 'lang');
   pages.forEach((p, i) => { for (const lang of langs) files[`${lang}/${p.id}/index.html`] = step(i, lang, 'page'); });
 
-  for (const lang of langs) files[`${lang}.md`] = markdown(B, lang, texts, imageUrl);
+  for (const lang of langs) files[`${lang}.md`] = markdown(B, lang, texts, imageUrl, terms(lang), glossary);
   if (site.url) files['sitemap.xml'] = urlset([
     ...pages.flatMap(p => langs.map(l => ({ loc: site.abs(stepAt(l, p.id)), alternates: alternatesFor(site, langs, def, k => stepAt(k, p.id)) }))),
+    ...(B.glossary ? langs.map(l => ({ loc: site.abs(glossaryAt(l)), alternates: alternatesFor(site, langs, def, glossaryAt) })) : []),
   ]);
   return files;
 }
 
 // The story as one Markdown file: title and summary, then the groups as headings and each step with its date,
 // text and sources. An @image line becomes a Markdown image.
-function markdown(B, lang, texts, imageUrl) {
+function markdown(B, lang, texts, imageUrl, terms = [], glossary = {}) {
   const L = f => pick(f, lang, B.defaultLanguage), T = B.ui[lang], out = [`# ${L(B.title)}`, ''];
   if (B.summary) out.push(L(B.summary), '');
   const heading = depth => '#'.repeat(Math.min(depth + 2, 6));
+  const image = md => md.replace(/^@image\s+(\S+)\s*$/gm, (_, imgId) => `![${L(B.images[imgId].caption).replace(/[[\]]/g, '\\$&')}](${imageUrl(imgId)})`);
   const walk = (nodes, depth) => {
     for (const n of nodes) {
       if (n.type === 'group') { out.push(`${heading(depth)} ${L(n.title)}`, ''); walk(n.children, depth + 1); continue; }
       const p = B.pages[n.index];
-      const text = ordinals(texts[p.id][lang]).replace(/^@image\s+(\S+)\s*$/gm, (_, imgId) => `![${L(B.images[imgId].caption).replace(/[[\]]/g, '\\$&')}](${imageUrl(imgId)})`)
-        .replace(PLACE, '$1');
+      const text = image(ordinals(texts[p.id][lang])).replace(PLACE, '$1').replace(TERM, '$1');
       out.push(`${heading(depth)} ${L(p.title)}`, '', `*${L(p.date)}*`, '', text.trim(), '');
       if (p.sources[lang].length) out.push(`${T.sources}:`, '', ...p.sources[lang].map(s => `- ${s}`), '');
     }
   };
   walk(B.tree, 0);
+  // the glossary closes the file: each entry the story's pages bind, by title
+  if (terms.length) {
+    out.push(`## ${T.glossary}`, '');
+    for (const e of terms) {
+      out.push(`### ${L(e.title)}`, '', image(ordinals(glossary[e.id][lang])).trim(), '');
+      if (e.sources[lang].length) out.push(`${T.sources}:`, '', ...e.sources[lang].map(s => `- ${s}`), '');
+    }
+  }
   return out.join('\n');
 }
 
@@ -210,7 +247,7 @@ ${['sitemap-main.xml', ...S.stories.map(s => `${s.id}/sitemap.xml`)].map(f => `<
     files['robots.txt'] = `User-agent: *\nAllow: /\n\nSitemap: ${site.abs('sitemap.xml')}\n`;
     const L = f => pick(f, def, def);
     files['llms.txt'] = [`# ${L(S.title)}`, '', ...(S.intro?.[def] ? [`> ${L(S.intro)}`, ''] : []),
-      'Each story is one Markdown file per language: the title and summary, then every step with its date, text and sources.', '',
+      'Each story is one Markdown file per language: the title and summary, then every step with its date, text and sources, and last its glossary where it has one.', '',
       // a site with levels lists the stories under each level's name
       ...(S.levels ? S.levels.map(v => ({ title: L(v.name), stories: S.stories.filter(s => s.level === v.id).sort((a, b) => L(a.title).localeCompare(L(b.title), def)) })).filter(g => g.stories.length)
         : [{ title: 'Stories', stories: S.stories }]).flatMap(g => [`## ${g.title}`, '', ...g.stories.map(s => {

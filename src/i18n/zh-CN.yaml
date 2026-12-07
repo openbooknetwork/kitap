@@ -47,6 +47,10 @@ layout_right: "文字在右"
 follows: "本故事承接《{story}》。"
 next_story: "下一个故事：{story}"
 all_levels: "所有级别"
+glossary: 术语表
+glossary_terms: 术语
+glossary_entry: 条目
+glossary_appears: 出现于
 levels:
   beginner: "初级"
   intermediate: "中级"

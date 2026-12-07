@@ -79,6 +79,14 @@ export function splitBundle(bundle, { size = CHUNK, deferred = [], shown = {} } 
         const r = walk(image, at ? l => at.map(c => `chunk/${c}.${l}`) : toLang);
         if (r !== MOVED) core.images[id] = r;
       });
+    } else if (key === 'glossary' && isObject(value)) {
+      // the core keeps the count: an entry's texts go to the glossary's file of each language, the rest to its own
+      const { entries, ...keep } = value;
+      core.glossary = keep;
+      under('entries', false, () => { for (const [id, entry] of Object.entries(entries ?? {})) under(id, false, () => {
+        const r = walk(entry, l => [`glossary.${l}`]);
+        if (r !== MOVED) setAt(part('glossary'), path, r);
+      }); });
     } else if (key === E && isObject(value)) {
       core[key] = {};
       for (const [k, v] of Object.entries(value)) under(k, false, () => {

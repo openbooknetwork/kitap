@@ -47,6 +47,10 @@ layout_right: "Tekst po prawej"
 follows: "Ta opowieść jest dalszym ciągiem: {story}."
 next_story: "Następna opowieść: {story}"
 all_levels: "Wszystkie poziomy"
+glossary: Słowniczek
+glossary_terms: Hasła
+glossary_entry: Hasło
+glossary_appears: Występuje w
 levels:
   beginner: "Początkujący"
   intermediate: "Średnio zaawansowany"

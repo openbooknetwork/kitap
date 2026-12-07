@@ -35,14 +35,19 @@ export const chunkOf = (i, size) => Math.floor(i / size);
 export const chunkName = n => String(n).padStart(3, '0');
 export const langPart = lang => `lang/${lang}`;
 export const chunkParts = (n, lang) => [`chunk/${chunkName(n)}`, `chunk/${chunkName(n)}.${lang}`];
+// The glossary stands after the story's last page, at an index no page has. Its entries are in two parts of their
+// own, one of them per language.
+export const GLOSSARY = 1e9;
+export const glossaryParts = lang => ['glossary', `glossary.${lang}`];
 // the parts page i needs in a language. The overview, i below 0, needs the language's file alone.
-export const partsFor = (lang, i, size) => i < 0 ? [langPart(lang)] : [langPart(lang), ...chunkParts(chunkOf(i, size), lang)];
+export const partsFor = (lang, i, size) => i < 0 ? [langPart(lang)] : i === GLOSSARY ? [langPart(lang), ...glossaryParts(lang)] : [langPart(lang), ...chunkParts(chunkOf(i, size), lang)];
 
 // The chunks to fetch ahead once page i of count is shown: the next chunk from a chunk's second page on, and the
 // one before on a step back that lands before a chunk's last page. The overview fetches the first chunk.
 export function chunksAhead(i, count, size, back = false) {
   if (count < 1) return [];
   if (i < 0) return [0];
+  if (i === GLOSSARY) return [];
   const c = chunkOf(i, size), at = i % size, last = chunkOf(count - 1, size), out = [];
   if (at >= 1 && c < last) out.push(c + 1);
   if (back && at <= size - 2 && c > 0) out.push(c - 1);

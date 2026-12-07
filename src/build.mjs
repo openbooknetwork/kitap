@@ -12,7 +12,8 @@ import { marked } from 'marked';
 import { check, Site, storySchema, pageSchema, Group, ImageFolder, ImageNames, Themes } from './schema.mjs';
 import { loadCatalogues, translator, flatten, unflatten } from './i18n.mjs';
 import { esc, ordinals, PLACE, siteContext, storyFiles, siteFiles } from './pages.mjs';
-import { libraryItems, storyFolders, isImage, isBattle, isZone } from './folders.mjs';
+import { libraryItems, storyFolders, isImage, isBattle, isZone, isEntry } from './folders.mjs';
+import { TERM, NESTED, TERM_ID, GLOSSARY_ID, bindTerms, readGlossary } from './sozluk.mjs';
 import { writeVendor } from './vendor.mjs';
 import { CHUNK, splitBundle, checkSplit, partFiles } from './split.mjs';
 import { chunkOf, chunkParts, langPart } from './parts.mjs';
@@ -76,7 +77,7 @@ function inputSet(p, engine, engineJs) {
   const files = inputFiles(p.root), sums = new Map();
   const sum = f => { if (!sums.has(f)) sums.set(f, crypto.createHash('sha256').update(fs.readFileSync(path.join(p.root, f))).digest('hex')); return sums.get(f); };
   const under = dir => files.filter(f => f.startsWith(dir.replace(/\/?$/, '/')));
-  const items = new Map(), isItem = d => { if (!items.has(d)) items.set(d, isImage(path.join(p.root, d)) || isBattle(path.join(p.root, d)) || isZone(path.join(p.root, d))); return items.get(d); };
+  const items = new Map(), isItem = d => { if (!items.has(d)) items.set(d, isImage(path.join(p.root, d)) || isBattle(path.join(p.root, d)) || isZone(path.join(p.root, d)) || isEntry(path.join(p.root, d))); return items.get(d); };
   const inItem = f => { const parts = f.split('/'); for (let i = 3; i < parts.length; i++) if (isItem(parts.slice(0, i).join('/'))) return true; return false; };
   const loose = under('content/shared').filter(f => !inItem(f));
   const shared = files.filter(f => !f.startsWith('content/')).concat(loose);
@@ -85,7 +86,8 @@ function inputSet(p, engine, engineJs) {
   return { fingerprint: (storyDir, folders = []) => hash([...tools, ...[...new Set([...under(storyDir), ...folders.flatMap(under), ...shared])].sort().map(f => `${f} ${sum(f)}`)]) };
 }
 // the shared folders a built story read, from the folders whose catalogues it carries
-const sharedFolders = card => Object.keys(card.folderI18n).map(d => d.split(path.sep).join('/')).filter(d => d.startsWith('content/shared/')).sort();
+// A story that waits for an entry reads the whole glossary folder, so the entry's arrival changes its fingerprint.
+const sharedFolders = card => [...Object.keys(card.folderI18n).map(d => d.split(path.sep).join('/')).filter(d => d.startsWith('content/shared/')), ...(card.waitsForEntries ? [`content/shared/${GLOSSARY_ID}`] : [])].sort();
 
 // The record of the live site, read from site.yaml's url, or null when the site has none, so every story builds.
 async function liveRecord(root, get, log) {
@@ -352,6 +354,8 @@ function readContent(p, storyDir, engine, onProblem = null) {
     const links = ep.links ?? null;
     const textOf = lang => { const f = path.join(dir, 'text', lang + '.md'); return exists(f) ? [f, fs.readFileSync(f, 'utf8')] : null; };
     const html = {};
+    // the glossary entries each language's text binds, and the languages that show the default language's text
+    const bindsIn = {}, borrowed = new Set();
     for (const lang of langs) attempt(dir, () => {
       // an included page without a text in this language shows its default language text
       let found = textOf(lang), fallback = false;
@@ -372,7 +376,9 @@ function readContent(p, storyDir, engine, onProblem = null) {
         fallback = true;
       }
       const [textFile, source] = found;
-      if (!fallback) pageText.texts[lang] = source;
+      if (!fallback) pageText.texts[lang] = source; else borrowed.add(lang);
+      if (NESTED.test(source)) attempt(dir, () => fail(rel(textFile), 'one link stands inside the text of another, keep a [word](@id) link and a [word](#id) link apart'));
+      const binds = bindsIn[lang] = new Set();
       // the image ids become the bundle's, so the Markdown export and og:image find an included item's images
       // a name shared/images.yaml gives none takes its line out
       texts[lang] = source.replace(/^(@image\s+)(\S+)(\s*)$/gm, (_, head, imgId, tail) => {
@@ -387,21 +393,30 @@ function readContent(p, storyDir, engine, onProblem = null) {
           else if (!links.has(id)) attempt(dir, () => fail(rel(textFile), links.missing(name, id)));
           return `<span class="place"${links?.attr(id) ?? ` data-ref="${esc(id)}"`} tabindex="0">${name}</span>`;
         });
+      // a word bound to a glossary entry links the entry in the story's glossary
+      const bound = bindTerms(md, lang, (name, id) => {
+        if (!TERM_ID.test(id)) attempt(dir, () => fail(rel(textFile), `[${name}](#${id}) binds "${id}", and an entry's id is lowercase letters, digits and dashes`));
+        binds.add(id);
+      });
       if (!fallback && links?.names) {
-        const linked = new Set([...source.matchAll(PLACE)].map(m => m[2])), prose = source.replace(PLACE, ' ');
+        const linked = new Set([...source.matchAll(PLACE)].map(m => m[2])), prose = source.replace(PLACE, ' ').replace(TERM, '$1');
         const names = links.names(lang).filter(([id]) => !linked.has(id)).filter(([, label]) => label && mentions(prose, label));
         if (names.length) unlinked.push({ pageId: pid, file: rel(textFile), names: names.map(([id, label]) => `${label} (@${id})`) });
       }
-      const out = marked.parse(ordinals(md));
+      const out = marked.parse(ordinals(bound));
       html[lang] = fallback ? `<div lang="${s.defaultLang}" dir="${textDir(s.defaultLang)}">${out}</div>` : out;
     });
+    // the page binds what its default language text binds, and a translation binds nothing else
+    const terms = [...(bindsIn[s.defaultLang] ?? [])];
+    for (const lang of langs) if (lang !== s.defaultLang && !borrowed.has(lang)) for (const id of bindsIn[lang] ?? []) if (!terms.includes(id))
+      attempt(dir, () => fail(`${rel(dir)}/text/${lang}.md`, `binds a word to "${id}", which the ${s.defaultLang} text does not bind`));
     const sourceTexts = pg.sources.map((x, i) => s.T(x, `pages.${own}.sources.${i}`, { shared: true }));
     const sources = Object.fromEntries(langs.map(l => [l, sourceTexts.map(x => x[l])]));
     // credits the engine's page data carries beyond the story's, behind an "Other sources" button in the viewport
     const creditTexts = (ep.credits ?? []).map((x, i) => s.T(x.text, `pages.${own}.${ep.creditsKey ?? 'credits'}.${i}`, { shared: true }));
     const credits = Object.fromEntries(langs.map(l => [l, (ep.credits ?? []).map((x, i) => ({ text: creditTexts[i][l], url: x.url ?? null }))]));
     return { id: pid, dir: rel(dir), include: s.include, when, date: pg.date != null ? s.T(pg.date, `pages.${own}.date`) : emptyText(langs), title: s.T(pg.title, `pages.${own}.title`),
-      html, sources, credits, card: pg.card ?? null, [engine.id]: ep.data ?? {} };
+      html, sources, credits, card: pg.card ?? null, [engine.id]: ep.data ?? {}, terms, termsAt: `${rel(dir)}/text/${s.defaultLang}.md` };
   }
   ctx.readPage = readPage;
 
@@ -416,6 +431,13 @@ function readContent(p, storyDir, engine, onProblem = null) {
     const pg = attempt(n.dir, () => readPage(n.dir, n.scope));
     return pg && (n.scope.decorate?.(pg) ?? pg);
   }).filter(Boolean);
+  // the glossary: the entries the story's pages bind, read once the list of pages is final, so a page the engine
+  // read for a card alone binds nothing
+  const boundTerms = new Map();
+  pages.forEach((pg, i) => { for (const id of pg.terms ?? []) { if (!boundTerms.has(id)) boundTerms.set(id, { pages: [], at: pg.termsAt }); boundTerms.get(id).pages.push(i); } });
+  // a story with a glossary keeps the address for it
+  if (boundTerms.size) for (const pg of pages) if (pg.id === GLOSSARY_ID) attempt(path.join(root, pg.dir), () => fail(pg.dir, `the page id "${GLOSSARY_ID}" is the address of the story's glossary, give the page another folder name`));
+  const glossary = readGlossary({ p, langs, bound: boundTerms, h: { fail, attempt, library, resolveImage, figure, commonImages, warn: m => warnings.push(m), ordinals, PLACE } });
   const coverOf = (ref, field) => resolveImage(storyScope, ref, `${rel(storyFile)} ${field}`, { waits: false })
     ?? fail(rel(storyFile), `${field}: "${ref}" is given none in shared/images.yaml, and a cover shows an image`);
   const coverImage = story.cover ? attempt(storyDir, () => coverOf(story.cover, 'cover')) ?? null : null;
@@ -429,12 +451,13 @@ function readContent(p, storyDir, engine, onProblem = null) {
   for (const f of fin.folders ?? []) for (const [lang, ids] of Object.entries(f.fallbacks ?? {})) warnings.push(`${f.kind} "${f.id}" has no ${lang} text on ${ids.join(', ')}, they show the ${f.defaultLang} text`);
   // the bundle and dist/ hold what the pages show: the images of their texts, and the ones the engine's items show
   const shownImages = new Set([...pages.flatMap(pg => langs.flatMap(l => [...(texts[pg.id]?.[l] ?? '').matchAll(/^@image\s+(\S+)\s*$/gm)].map(m => m[1]))),
-    ...(fin.images ?? []), ...(coverImage ? [coverImage] : []), ...(coverDarkImage ? [coverDarkImage] : [])]);
+    ...(fin.images ?? []), ...glossary.images, ...(coverImage ? [coverImage] : []), ...(coverDarkImage ? [coverDarkImage] : [])]);
   for (const id of Object.keys(images)) if (!shownImages.has(id)) delete images[id];
   // each placeholder a page shows, said once: nothing is wrong, and the story is not ready for a strict build
   const waits = [...waiting].filter(([id]) => shownImages.has(id)).map(([id, at]) => ({ id, at }));
   for (const w of waits) warnings.push(`image "${w.id}" waits for its image, ${w.at} shows a placeholder`);
   for (const [, at] of waitingTexts) warnings.push(`${at} waits for its text and shows a placeholder`);
+  for (const w of glossary.waiting) warnings.push(`glossary entry "${w.id}" waits for its ${w.at.endsWith('.md') ? 'folder' : 'text'}, ${w.at} shows a placeholder`);
   // --strict holds each original on this machine to the sha256 its image.yaml records, which names its objects
   const shipped = Object.values(folderImages).filter(f => shownImages.has(f.id));
   if (p.strict) for (const f of shipped) if (f.file && f.sha256 !== sha256(f.file)) fail(f.meta, `${path.basename(f.file)} changed after its sha256 was written, kitap rehash writes the new one`);
@@ -447,7 +470,8 @@ function readContent(p, storyDir, engine, onProblem = null) {
     fail(where, `${pages[i].dir} starts ${pages[i].when.from}, before ${prev.dir} which starts ${prev.when.from}; ${moved ? `renumber ${moved} to move it` : 'fix the folder numbers or the when fields'}`);
   });
   return { story, langs, defaultLang, T, entries, translations: report, tree, images, icons, pages, texts, firstImages, warnings: [...warnings, ...(fin.warnings ?? [])], unlinked, fallbacks: storyScope.fallbacks,
-    imageFolders: Object.values(folderImages), shippedImages: shipped, engineImages: fin.images ?? [], waitingImages: waits, waitingTexts: [...waitingTexts].map(([id, at]) => ({ id, at })), coverImage, coverDarkImage, engine: E, folders: fin.folders ?? [], state: E, pageTexts };
+    imageFolders: Object.values(folderImages), shippedImages: shipped, engineImages: fin.images ?? [], waitingImages: waits, waitingTexts: [...waitingTexts].map(([id, at]) => ({ id, at })), coverImage, coverDarkImage, engine: E, folders: [...(fin.folders ?? []), ...glossary.folders], state: E, pageTexts,
+    glossary: glossary.entries, glossaryMarkdown: glossary.markdown, glossaryImages: glossary.images, waitingTerms: glossary.waiting };
 }
 
 // The objects a story links to: its images with their keys and where their originals are, the engine's objects in
@@ -463,7 +487,7 @@ function buildStory(p, storyDir, site, engine) {
   const { log, root } = p;
   const where = p.rel(storyDir);
   const content = readContent(p, storyDir, engine);
-  const { story, langs, defaultLang, T, entries, translations, tree, images, icons, pages, texts, firstImages, warnings, imageFolders, shippedImages, engineImages, waitingImages, coverImage, coverDarkImage, folders, fallbacks, pageTexts } = content;
+  const { story, langs, defaultLang, T, entries, translations, tree, images, icons, pages, texts, firstImages, warnings, imageFolders, shippedImages, engineImages, waitingImages, coverImage, coverDarkImage, folders, fallbacks, pageTexts, glossary, glossaryMarkdown, glossaryImages } = content;
   for (const w of warnings) log(`  warning: ${w}`);
   const ui = uiFor(langs, root, engine);
   const { tr: siteT } = translator({ langs, defaultLang: site.default_language ?? defaultLang, catalogues: loadCatalogues(path.join(root, 'i18n'), langs, p.loadYaml), where: 'i18n', fail });
@@ -513,7 +537,9 @@ function buildStory(p, storyDir, site, engine) {
     site: { title: siteT(site.title, 'site.title'), languages: site.langs, defaultLanguage: site.defaultLang, ask: site.ask ?? [], credit: site.credit !== false,
       source: site.repository ? `${site.repository.replace(/\/$/, '')}/tree/${site.branch}/${where.split(path.sep).join('/')}` : null },
     themes: themeList(site.themes, ui, langs), defaultTheme: story.theme ?? site.theme,
-    credits: eb.credits ?? [], images, icons, pages: pages.map(({ dir, include, ...p }) => p), tree: navTree(tree),
+    credits: eb.credits ?? [], images, icons, pages: pages.map(({ dir, include, terms, termsAt, ...p }) => p), tree: navTree(tree),
+    // the glossary, for a story whose pages bind a word: the core keeps the count, and two parts of their own the entries
+    ...(Object.keys(glossary).length ? { glossary: { count: Object.keys(glossary).length, entries: glossary } } : {}),
     [engine.id]: eb.data ?? {},
   };
   const familyCss = Object.entries(families).map(([f, c]) => `--z-${f}:${c.color};`).join('');
@@ -522,7 +548,7 @@ function buildStory(p, storyDir, site, engine) {
     .replace('/*__THEMES_CSS__*/', () => themeCss(site.themes, bundle.defaultTheme));
   // --- the bundle's files: a core, a file per language and chunks of pages, in a folder named by their hash ---
   // an image only page texts show has its caption in those pages' chunks; one the engine or the cover shows, in the core's
-  const fixed = new Set([...engineImages, coverImage, coverDarkImage].filter(Boolean)), shown = {};
+  const fixed = new Set([...engineImages, ...glossaryImages, coverImage, coverDarkImage].filter(Boolean)), shown = {};
   pages.forEach((pg, i) => { for (const l of langs) for (const m of (texts[pg.id]?.[l] ?? '').matchAll(/^@image\s+(\S+)\s*$/gm)) if (!fixed.has(m[1])) (shown[m[1]] ??= []).push(i); });
   const split = splitBundle(bundle, { size: CHUNK, deferred: eb.deferred ?? [], shown });
   if (p.strict) checkSplit(bundle, split);
@@ -530,21 +556,27 @@ function buildStory(p, storyDir, site, engine) {
   for (const [f, text] of Object.entries(parts.files)) writeFile(path.join(out, parts.id, f), text);
   // a placeholder's picture is its own link, and it is no picture for a link preview
   const links = Object.fromEntries([...shippedImages.map(f => [f.id, f.links]), ...waitingImages.map(w => [w.id, { original: images[w.id].src, og: null }])]);
-  const files = storyFiles({ shell, bundle, texts, firstImages, links, coverImage, site: site.context, engine: engine.id,
+  const files = storyFiles({ shell, bundle, texts, firstImages, links, coverImage, glossary: glossaryMarkdown, site: site.context, engine: engine.id,
     versions: { app: version(APP_JS), engine: site.engineVersion }, build: { id: parts.id, chunk: CHUNK, base: split.parts.has('base') } });
   for (const [f, text] of Object.entries(files)) writeFile(path.join(out, f), text);
   const total = Object.values(parts.files).reduce((n, text) => n + Buffer.byteLength(text), 0);
   log(`  wrote dist/${story.id}/ (${Object.keys(parts.files).length} bundle files in ${parts.id}/, ${(total / 1e6).toFixed(1)} MB, ${pages.length} pages in ${langs.join('/')})`);
   // the budget: what each page needs before its text and buttons work, in the language that needs the most
   const fixedSize = gzipSize(APP_JS) + parts.sizes.core;
-  const over = pages.map((pg, i) => {
+  let over = pages.map((pg, i) => {
     const sizes = langs.map(l => {
       const [chunk, chunkText] = chunkParts(chunkOf(i, CHUNK), l);
       const own = { page: gzipSize(files[`${l}/${pg.id}/index.html`]), language: parts.sizes[langPart(l)], chunk: parts.sizes[chunk], 'chunk text': parts.sizes[chunkText] };
       return { lang: l, own, total: fixedSize + Object.values(own).reduce((a, b) => a + b, 0) };
     });
     return { id: pg.id, ...sizes.reduce((a, b) => b.total > a.total ? b : a) };
-  }).filter(x => x.total > READY_BUDGET).sort((a, b) => b.total - a.total);
+  });
+  // the glossary is ready with the core, the language's file and its own two parts
+  if (bundle.glossary) over.push({ id: GLOSSARY_ID, ...langs.map(l => {
+    const own = { page: gzipSize(files[`${l}/${GLOSSARY_ID}/index.html`]), language: parts.sizes[langPart(l)], glossary: parts.sizes.glossary, 'glossary text': parts.sizes[`glossary.${l}`] };
+    return { lang: l, own, total: fixedSize + Object.values(own).reduce((a, b) => a + b, 0) };
+  }).reduce((a, b) => b.total > a.total ? b : a) });
+  over = over.filter(x => x.total > READY_BUDGET).sort((a, b) => b.total - a.total);
   const kb = n => `${Math.round(n / 1000)} KB`;
   const heavy = x => { const all = { 'kitap.js': gzipSize(APP_JS), core: parts.sizes.core, ...x.own }, [name, size] = Object.entries(all).reduce((a, b) => b[1] > a[1] ? b : a); return `${x.id} needs ${kb(x.total)} in ${x.lang} before its text works, its heaviest file is the ${name} at ${kb(size)}`; };
   if (over.length) {
@@ -584,9 +616,12 @@ function buildStory(p, storyDir, site, engine) {
   fs.renameSync(out, final);
   // kitap i18n writes the catalogues of each image folder and each folder of the engine's in that folder
   const folderI18n = Object.fromEntries([...folders.map(f => [f.dir, f]), ...imageFolders.map(f => [f.dir, { kind: 'image', ...f }])]
-    .map(([dir, f]) => [dir, { kind: f.kind, id: f.id, defaultLang: f.defaultLang, langs, entries: [...f.translator.entries.values()] }]));
-  return { format: CARD_FORMAT, id: story.id, dir: where, level: story.level ?? null, follows: story.follows ?? null, title: bundle.title, summary, span, languages: langs, defaultLanguage: defaultLang, pages: pages.length,
+    .map(([dir, f]) => [dir, { kind: f.kind, id: f.id, defaultLang: f.defaultLang, langs, entries: [...f.translator.entries.values()], ...(f.texts ? { texts: f.texts } : {}) }]));
+  const card = { format: CARD_FORMAT, id: story.id, dir: where, level: story.level ?? null, follows: story.follows ?? null, title: bundle.title, summary, span, languages: langs, defaultLanguage: defaultLang, pages: pages.length,
     cover: coverLinks?.large ?? null, coverDark: coverDarkLinks?.large ?? null, coverOg: coverLinks?.og ?? null, i18n: [...entries.values()], objects, folderI18n, pageTexts, localKeys, redirects, tree: objects.tree };
+  // not a field of the saved card: the build alone asks, to record what the story's fingerprint reads
+  Object.defineProperty(card, 'waitsForEntries', { value: content.waitingTerms.length > 0 });
+  return card;
 }
 
 // The names of the story folders below content/, in groups too, with each one's folder in p.storyDirs. content/shared/
@@ -693,10 +728,11 @@ export function checkStory({ root = process.cwd(), story, pages = [], places = f
   const problems = [];
   try {
     const e = engineOf(p, readSite(p), engine);
-    const { tree, unlinked, fallbacks, waitingImages, waitingTexts } = readContent(p, storyDir, e, (dir, msg, pageId) => { if (inScope(pageId)) problems.push(msg); });
+    const { tree, unlinked, fallbacks, waitingImages, waitingTexts, waitingTerms } = readContent(p, storyDir, e, (dir, msg, pageId) => { if (inScope(pageId)) problems.push(msg); });
     // a placeholder is no problem: it is said, and the check passes
     for (const w of waitingImages) log(`waiting: image "${w.id}" in ${w.at}, the page shows a placeholder until the image is found`);
     for (const w of waitingTexts) if (inScope(w.id)) log(`waiting: text of ${w.at}, the page shows a placeholder until its text is written`);
+    for (const w of waitingTerms) log(`waiting: glossary entry "${w.id}" in ${w.at}, the glossary shows a placeholder until the entry is written`);
     for (const [lang, ids] of Object.entries(fallbacks)) { const n = ids.filter(inScope).length; if (n) log(`${lang}: ${n} pages without text/${lang}.md show the default language text`); }
     if (places) for (const u of unlinked) if (inScope(u.pageId)) log(`${u.file}: ${u.names.join(', ')}`);
     const dirs = new Map(), collect = nodes => { for (const n of nodes) n.type === 'page' ? dirs.set(n.id, n.dir) : collect(n.children); };
@@ -875,7 +911,8 @@ export function buildPages({ root = process.cwd(), log = console.log, strict = f
   // a folder several stories use has one catalogue: its keys from every story, and the languages of all of them
   const merged = {};
   for (const c of built) for (const [dir, b] of Object.entries(c.folderI18n)) {
-    const into = merged[dir] ??= { kind: b.kind, id: b.id, defaultLang: b.defaultLang, langs: new Set(), entries: new Map() };
+    const into = merged[dir] ??= { kind: b.kind, id: b.id, defaultLang: b.defaultLang, langs: new Set(), entries: new Map(), ...(b.texts ? { texts: {} } : {}) };
+    if (b.texts) Object.assign(into.texts, b.texts);
     for (const l of b.langs) into.langs.add(l);
     for (const e of b.entries) if (!into.entries.has(e.key)) into.entries.set(e.key, e);
   }

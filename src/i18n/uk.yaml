@@ -47,6 +47,10 @@ layout_right: "Текст праворуч"
 follows: "Ця історія продовжує: {story}."
 next_story: "Наступна історія: {story}"
 all_levels: "Усі рівні"
+glossary: Глосарій
+glossary_terms: Терміни
+glossary_entry: Стаття
+glossary_appears: Трапляється в
 levels:
   beginner: "Початковий"
   intermediate: "Середній"

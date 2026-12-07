@@ -47,6 +47,10 @@ layout_right: "Texte à droite"
 follows: "Cette histoire fait suite à {story}."
 next_story: "Histoire suivante : {story}"
 all_levels: "Tous les niveaux"
+glossary: Glossaire
+glossary_terms: Termes
+glossary_entry: Entrée
+glossary_appears: Apparaît dans
 levels:
   beginner: "Débutant"
   intermediate: "Intermédiaire"

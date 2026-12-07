@@ -51,7 +51,7 @@ export function i18n({ root = process.cwd(), lang: given, story, log = console.l
         written.push(file);
       };
       for (const [id, s] of storiesIn()) stampFile(s.dir, s.pages, s.entries, s.defaultLang, `the story "${id}"`);
-      for (const [dir, f] of Object.entries(r.i18n.folders)) if (folderHas(f)) stampFile(dir, {}, f.entries, f.defaultLang, `the ${f.kind} "${f.id}"`);
+      for (const [dir, f] of Object.entries(r.i18n.folders)) if (folderHas(f)) stampFile(dir, f.texts ? { text: { texts: f.texts } } : {}, f.entries, f.defaultLang, `the ${f.kind} "${f.id}"`);
       if (siteIn) stampFile('', {}, r.i18n.site, r.i18n.siteLang, 'the site');
       return;
     }
@@ -96,6 +96,16 @@ export function i18n({ root = process.cwd(), lang: given, story, log = console.l
       };
       strings(dir, entries, defaultLang);
       for (const d of folders) { const f = r.i18n.folders[d]; if (f && folderHas(f)) strings(d, f.entries, f.defaultLang); }
+      // a folder with a text of its own, a glossary entry: its text is listed as a page's is, under the folder's name
+      for (const d of folders) {
+        const f = r.i18n.folders[d], source = f?.texts?.[f.defaultLang];
+        if (!f || !folderHas(f) || source == null) continue;
+        const at = d.split(path.sep).join('/');
+        const got = stalePage({ source, text: f.texts[lang] ?? null, stamps: readStamps(stampsFile(path.join(root, d), lang))?.pages.text ?? null, defaultLang: f.defaultLang, lang });
+        if (!got) continue;
+        list.pages[at] = { file: `${at}/text/${lang}.md`, ...got };
+        if (got.blocks) n.blocks += got.blocks.length; else if (got.state === 'missing') n.missing++; else n.pages++;
+      }
       for (const s of list.strings) if (s.state === 'unstamped') n.unstamped++; else n.strings++;
       const parts = [n.blocks && plural(n.blocks, 'block'), n.strings && plural(n.strings, 'string'), n.missing && `${plural(n.missing, 'page')} missing`,
         (n.pages || n.unstamped) && `${[n.pages && plural(n.pages, 'page'), n.unstamped && plural(n.unstamped, 'string')].filter(Boolean).join(' and ')} unstamped`].filter(Boolean);
@@ -117,6 +127,8 @@ const asciiDigits = s => s.replace(/\p{Nd}/gu, c => { const cp = c.codePointAt(0
 const shapeOf = md => ({
   images: [...md.matchAll(/^@image\s+(\S+)/gm)].map(m => m[1]),
   links: [...md.matchAll(/\]\(@([^)\s]+)\)/g)].map(m => m[1]).sort(),
+  // the glossary entries a text binds, each once: a translation may bind a word more or fewer times
+  terms: [...new Set([...md.matchAll(/\]\(#([^)\s]+)\)/g)].map(m => m[1]))].sort(),
   paragraphs: blocksOf(md).filter(b => !/^@image\s/.test(b)).length,
   headings: (md.match(/^#{1,6}\s/gm) ?? []).length,
 });
@@ -133,18 +145,20 @@ export function checkTranslation({ root = process.cwd(), lang, story, engine = n
   if (!s.langs.includes(lang)) throw new Error(`${story}: add ${lang} to languages in story.yaml, then run the check again`);
   const problems = [], list = ids => ids.join(', ') || 'none';
   const posix = f => f.split(path.sep).join('/');
-  for (const p of Object.values(s.pages)) {
-    const source = p.texts[src], text = p.texts[lang], where = posix(path.relative(s.dir, p.dir));
-    if (source == null) continue;
-    if (text == null) { problems.push(`${where}: no text/${lang}.md`); continue; }
+  const compare = (where, source, text, src) => {
+    if (text == null) { problems.push(`${where}: no text/${lang}.md`); return; }
     const a = shapeOf(source), b = shapeOf(text);
     if (a.images.join() !== b.images.join()) problems.push(`${where}: @image lines ${list(b.images)}, the ${src} text has ${list(a.images)}`);
     if (a.links.join() !== b.links.join()) problems.push(`${where}: link ids ${list(b.links)}, the ${src} text has ${list(a.links)}`);
+    if (a.terms.join() !== b.terms.join()) problems.push(`${where}: glossary ids ${list(b.terms)}, the ${src} text has ${list(a.terms)}`);
     if (a.paragraphs !== b.paragraphs) problems.push(`${where}: ${plural(b.paragraphs, 'paragraph')}, the ${src} text has ${a.paragraphs}`);
     if (a.headings !== b.headings) problems.push(`${where}: ${plural(b.headings, 'heading')}, the ${src} text has ${a.headings}`);
     const got = new Set(years(text)), lost = years(source).filter(y => !got.has(y));
     if (lost.length) problems.push(`${where}: ${lost.join(', ')} of the ${src} text ${lost.length === 1 ? 'does' : 'do'} not appear`);
-  }
+  };
+  for (const p of Object.values(s.pages)) if (p.texts[src] != null) compare(posix(path.relative(s.dir, p.dir)), p.texts[src], p.texts[lang], src);
+  // a glossary entry the story shows, against the entry's own default language
+  for (const d of s.folders) { const f = r.i18n.folders[d]; if (f?.texts?.[f.defaultLang] != null && lang !== f.defaultLang) compare(posix(d), f.texts[f.defaultLang], f.texts[lang], f.defaultLang); }
   const catalogue = (dir, entries) => {
     const file = path.join(root, dir, 'i18n', lang + '.yaml'), existing = existingOf(file);
     const empty = entries.filter(e => !e.shared && !(e.inline?.[lang] ?? existing[e.key])).map(e => e.key);

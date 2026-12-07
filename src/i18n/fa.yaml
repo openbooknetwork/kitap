@@ -47,6 +47,10 @@ layout_right: "متن در راست"
 follows: "این داستان ادامهٔ {story} است."
 next_story: "داستان بعدی: {story}"
 all_levels: "همهٔ سطح‌ها"
+glossary: واژه‌نامه
+glossary_terms: اصطلاحات
+glossary_entry: مدخل
+glossary_appears: آمده در
 levels:
   beginner: "مبتدی"
   intermediate: "متوسط"

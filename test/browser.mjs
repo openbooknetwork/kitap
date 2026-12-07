@@ -17,11 +17,21 @@ const CHROME = process.env.CHROME ?? '/Applications/Google Chrome.app/Contents/M
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const read = (root, f) => fs.readFileSync(path.join(root, f), 'utf8');
 
-async function site(engine) {
+async function site(engine, glossary = false) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'kitap-browser-'));
   fs.cpSync(EXAMPLE, root, { recursive: true });
   for (const n of ['030-three', '040-four', '050-five', '060-six', '070-seven']) fs.cpSync(path.join(root, 'content/first-story/pages/020-two'), path.join(root, 'content/first-story/pages', n), { recursive: true });
   for (const f of ['content/first-story/story.yaml', 'site.yaml']) fs.writeFileSync(path.join(root, f), read(root, f).replace('languages: [en]', 'languages: [en, tr]'));
+  // two glossary entries: the first page binds one under two words, the second page the other
+  if (glossary) {
+    const write = (f, text) => { fs.mkdirSync(path.dirname(path.join(root, f)), { recursive: true }); fs.writeFileSync(path.join(root, f), text); };
+    write('content/first-story/pages/010-one/text/en.md', 'The [apple](@apple) is red. A [pippin](#apple-kind) is one, and [pippins](#apple-kind) keep well.\n');
+    write('content/first-story/pages/020-two/text/en.md', 'A second page, with a [cart](#cart).\n');
+    write('content/shared/glossary/apple-kind/entry.yaml', 'title: Pippin\nsources: ["A book of apples."]\n');
+    write('content/shared/glossary/apple-kind/text/en.md', 'An apple grown from a pip.\n');
+    write('content/shared/glossary/cart/entry.yaml', 'title: Cart\n');
+    write('content/shared/glossary/cart/text/en.md', 'Two wheels and a horse.\n');
+  }
   await build({ root, log: () => {}, engine, localAssets: true });
   return path.join(root, 'dist');
 }
@@ -199,5 +209,124 @@ try {
     rules.slow = null;
   });
   server2.close();
+
+  // ---------- the glossary ----------
+  const dist3 = await site(plain, true), server3 = await serve(dist3, rules), at3 = `http://localhost:${server3.address().port}/first-story`;
+  const shown = sel => `(e => !!e && !e.hidden && getComputedStyle(e).display !== 'none')(document.querySelector(${JSON.stringify(sel)}))`;
+  const H2 = sel => `document.querySelector(${JSON.stringify(sel + ' h2')})?.textContent`;
+  await b.ev('try { localStorage.clear(); } catch {}');
+  await step('a click on a bound word opens its entry beside the page, and a click on a word of the open entry leaves it open', async () => {
+    await b.open(`${at3}/en/one/`);
+    await b.until(`${MAP} === 'one'`, 'the first page');
+    await b.until(`performance.getEntriesByName('ready').length === 1`, 'the ready mark');
+    assert.ok(!parts(b.requests).slice(0, 4).some(p => p.startsWith('glossary')), 'the page does not wait for the glossary');
+    await b.until(`document.querySelector('script[src$="glossary.en.js"]')`, 'the glossary fetched after the load');
+    assert.equal(await b.ev(shown('#entry')), false);
+    await b.click('#story a.term');
+    await b.until(shown('#entry'), 'the entry');
+    assert.equal(await b.ev(H2('#entry')), 'Pippin');
+    assert.match(await b.ev(`document.getElementById('entry-text').textContent`), /An apple grown from a pip\..*A book of apples\./s);
+    assert.equal(await b.ev(`document.querySelectorAll('#story a.term[aria-expanded="true"]').length`), 2, 'both words of the entry are marked');
+    assert.equal(await b.ev('location.pathname + location.hash'), '/first-story/en/one/', 'the address stays the page\'s');
+    assert.equal(await b.ev(MAP), 'one', 'the picture stays');
+    assert.equal(await b.ev(`document.activeElement.tagName`), 'H2', 'focus moves to the entry');
+    await b.ev(`document.querySelectorAll('#story a.term')[1].click()`);
+    await b.click('#story a.term');
+    assert.equal(await b.ev(shown('#entry')), true, 'a click on a word of the open entry leaves it open');
+    await b.click('#entry-close');
+  });
+  await step('Close, Escape and a turn of the page close the entry, and focus returns to the word', async () => {
+    await b.click('#story a.term'); await b.until(shown('#entry'), 'the entry');
+    await b.click('#entry-close');
+    assert.equal(await b.ev(shown('#entry')), false);
+    assert.equal(await b.ev(`document.activeElement.dataset.term`), 'apple-kind');
+    await b.click('#story a.term'); await b.until(shown('#entry'), 'the entry again');
+    await b.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
+    assert.equal(await b.ev(shown('#entry')), false);
+    await b.click('#story a.term'); await b.until(shown('#entry'), 'the entry a third time');
+    await b.click('#next');
+    assert.equal(await b.ev(MAP), 'two');
+    assert.equal(await b.ev(shown('#entry')), false, 'a new page has no entry open');
+    await b.click('#story a.term'); await b.until(shown('#entry'), 'the second page\'s entry');
+    assert.equal(await b.ev(H2('#entry')), 'Cart');
+  });
+  await step('Next on the last page leads to the glossary, which shows the terms and one entry, and no picture', async () => {
+    await b.click('#nav a[data-page="6"]');
+    await b.until(`${MAP} === 'seven'`, 'the last page');
+    assert.equal(await b.ev(`document.getElementById('next').disabled`), false, 'one more stop after the last page');
+    await b.click('#next');
+    await b.until(`document.body.dataset.view === 'glossary'`, 'the glossary');
+    assert.equal(await b.ev('location.pathname'), '/first-story/en/glossary/');
+    assert.equal(await b.ev(shown('.stage')), false);
+    assert.equal(await b.ev(MAP), 'seven', 'the engine is not called');
+    assert.deepEqual(await b.ev(`[...document.querySelectorAll('#terms a')].map(a => a.textContent)`), ['Cart', 'Pippin']);
+    assert.equal(await b.ev(H2('#story')), 'Cart', 'the first term');
+    assert.match(await b.ev(`document.getElementById('story').textContent`), /Appears on.*Two/s);
+    assert.equal(await b.ev(`document.querySelector('#nav [aria-current]').dataset.page`), 'glossary');
+    assert.equal(await b.ev(`getComputedStyle(document.querySelector('.ctl')).display`), 'none', 'no Back and Next on the glossary');
+    assert.equal(await b.ev('document.title'), 'Cart - Glossary - The first story');
+  });
+  await step('a term of the list shows its entry at an address of its own, and the back button returns', async () => {
+    await b.click('#terms a[data-gterm="apple-kind"]');
+    assert.equal(await b.ev(H2('#story')), 'Pippin');
+    assert.equal(await b.ev('location.pathname + location.hash'), '/first-story/en/glossary/#term-apple-kind');
+    await b.ev('history.back()');
+    await b.until(`${H2('#story')} === 'Cart'`, 'the entry before');
+    await b.ev('history.back()');
+    await b.until(`${MAP} === 'seven' && !document.body.dataset.view`, 'the last page');
+    assert.equal(await b.ev(shown('.stage')), true);
+    await b.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'ArrowRight', code: 'ArrowRight', windowsVirtualKeyCode: 39 });
+    await b.until(`document.body.dataset.view === 'glossary'`, 'the glossary by the forward key');
+    await b.click('#terms a[data-gterm="apple-kind"]');
+    await b.click('#story .appears a');
+    await b.until(`${MAP} === 'one' && !document.body.dataset.view`, 'a page the entry appears on');
+    assert.equal(await b.ev('location.pathname + location.hash'), '/first-story/en/one/');
+    assert.deepEqual(b.events.filter(e => e.startsWith('error')), []);
+  });
+  await step('the glossary\'s own address asks for its two parts and no chunk, and the engine mounts on the first page opened', async () => {
+    await b.open(`${at3}/en/glossary/#term-apple-kind`);
+    await b.until(`${H2('#story')} === 'Pippin' && document.querySelectorAll('#story h2').length === 1`, 'the entry the address names');
+    assert.deepEqual(parts(b.requests).sort(), ['core.js', 'glossary.en.js', 'glossary.js', 'lang/en.js']);
+    assert.equal(await b.ev(MAP), '', 'no picture is drawn');
+    await b.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'ArrowLeft', code: 'ArrowLeft', windowsVirtualKeyCode: 37 });
+    await b.until(`${MAP} === 'seven'`, 'the last page, with the engine mounted');
+    assert.equal(await b.ev('location.pathname + location.hash'), '/first-story/en/seven/');
+    assert.deepEqual(b.events.filter(e => e.startsWith('error')), []);
+  });
+  await step('a change of language on the glossary and with an entry open draws both in the new language', async () => {
+    await b.click('#next');
+    await b.until(`document.body.dataset.view === 'glossary'`, 'the glossary');
+    await b.ev(`(() => { const s = document.getElementById('lang'); s.value = 'tr'; s.dispatchEvent(new Event('change')); })()`);
+    await b.until(`document.documentElement.lang === 'tr' && location.pathname === '/first-story/tr/glossary/'`, 'the glossary in Turkish');
+    assert.equal(await b.ev(`document.querySelector('#nav a.gl').textContent`), 'Sözlük');
+    await b.click('#nav a[data-page="0"]');
+    await b.until(`${MAP} === 'one'`, 'the first page');
+    await b.click('#story a.term'); await b.until(shown('#entry'), 'the entry');
+    await b.ev(`(() => { const s = document.getElementById('lang'); s.value = 'en'; s.dispatchEvent(new Event('change')); })()`);
+    await b.until(`document.documentElement.lang === 'en' && ${shown('#entry')} && document.querySelector('#entry .date').textContent === 'Glossary'`, 'the open entry in English');
+    assert.deepEqual(b.events.filter(e => e.startsWith('error')), []);
+  });
+  await step('on a phone the entry lies over the text, and the glossary\'s tabs are its terms and its entry', async () => {
+    await b.send('Emulation.setDeviceMetricsOverride', { width: 400, height: 800, deviceScaleFactor: 2, mobile: true });
+    await b.open(`${at3}/en/one/`);
+    await b.until(`${MAP} === 'one'`, 'the first page');
+    await b.click('#tab-text');
+    await b.click('#story a.term'); await b.until(shown('#entry-text'), 'the entry');
+    assert.ok(await b.ev(`(() => { const e = document.getElementById('entry-text').getBoundingClientRect(), t = document.getElementById('story').getBoundingClientRect(); return Math.abs(e.top - t.top) < 2 && Math.abs(e.height - t.height) < 2; })()`), 'over the text, as large');
+    await b.click('#entry-close');
+    await b.click('#contents'); await b.click('#nav a.gl');
+    await b.until(`document.body.dataset.view === 'glossary'`, 'the glossary');
+    assert.deepEqual(await b.ev(`[document.getElementById('tab-map').textContent, document.getElementById('tab-text').textContent]`), ['Terms', 'Entry']);
+    assert.equal(await b.ev(shown('#terms')), true); assert.equal(await b.ev(shown('#story')), false);
+    await b.click('#terms a[data-gterm="apple-kind"]');
+    assert.equal(await b.ev(shown('#story')), true); assert.equal(await b.ev(shown('#terms')), false);
+    assert.equal(await b.ev(`document.getElementById('here').textContent`), 'Pippin');
+    await b.click('#prev');
+    await b.until(`${MAP} === 'seven'`, 'the last page');
+    assert.equal(await b.ev(`document.getElementById('tab-map').textContent`), 'View');
+    assert.deepEqual(b.events.filter(e => e.startsWith('error')), []);
+    await b.send('Emulation.clearDeviceMetricsOverride');
+  });
+  server3.close();
   console.log(`${passed} steps passed`);
 } finally { b.close(); server.close(); }

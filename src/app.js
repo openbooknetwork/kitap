@@ -14,7 +14,17 @@ const ENGINE = B.engine;
 let cur = 0;
 // its title and span are texts, which come with the language's file, so they are read when asked for
 const OVERVIEW = { id: null, overview: true, get date() { return B.span; }, get title() { return B.title; }, html: {}, sources: {}, credits: {}, card: null, [ENGINE]: B[ENGINE]?.overview ?? null };
-const here = () => cur < 0 ? OVERVIEW : PAGES[cur];
+// The glossary stands after the last page, at the index GLOSSARY, for a story whose pages bind a word. It is no
+// page: on it, here() is the page the reader came from, which the engine shows still and whose fields have merged.
+const G = GLOSSARY, HAS_G = !!B.glossary;
+const isG = () => cur === G;
+let lastPage = 0;
+// the language the engine last drew in
+let engineLang = null;
+const here = () => cur < 0 ? OVERVIEW : PAGES[isG() ? lastPage : cur];
+// the entry the glossary shows, named after the # of its address, and the entry open beside a page
+const termFromHash = () => { try { const m = /^#term-(.+)$/.exec(decodeURIComponent(location.hash)); return m ? m[1] : null; } catch { return null; } };
+let term = termFromHash(), openTerm = null;
 let lang = preferredLang(B.languages, B.defaultLanguage);
 let palette = pref('palette', B.themes.map(t => t.id), B.defaultTheme);
 document.documentElement.dataset.palette = palette;
@@ -27,11 +37,12 @@ const L = field => pick(field, lang, B.defaultLanguage);
 
 // ---------- routing: <lang>/<page>/ and the overview <lang>/ under the story folder ----------
 const pageIndex = id => PAGES.findIndex(p => p.id === id);
-const pageLink = i => i < 0 ? folder(lang) : folder(lang, PAGES[i].id);
+const pageLink = i => i < 0 ? folder(lang) : i === G ? folder(lang, 'glossary') : folder(lang, PAGES[i].id);
 // the route names the language and page asked for last, which are on the screen once their parts have merged
-const writeRoute = push => setRoute(S.want.cur < 0 ? [S.want.lang] : [S.want.lang, PAGES[S.want.cur].id], push);
+const writeRoute = push => setRoute(S.want.cur < 0 ? [S.want.lang] : S.want.cur === G ? [S.want.lang, 'glossary'] : [S.want.lang, PAGES[S.want.cur].id], push, S.want.cur === G && term ? `#term-${term}` : '');
 // the page the URL names, else the first: the bare story folder has no ROUTE and opens it in the reader's language
-if (ROUTE) { lang = ROUTE.lang; if (ROUTE.page) cur = Math.max(0, pageIndex(ROUTE.page)); }
+if (ROUTE) { lang = ROUTE.lang; if (ROUTE.glossary && HAS_G) cur = G; else if (ROUTE.page) cur = Math.max(0, pageIndex(ROUTE.page)); }
+if (!isG()) lastPage = cur;
 
 // ---------- the bundle's parts ----------
 // The core is BUNDLE. Every other part is a script in the build's folder that hands its data to KITAP_PART, which
@@ -117,7 +128,7 @@ function setTab(tab){
   if (tab === 'text' && textPage !== cur) { textPage = cur; story.scrollTop = 0; requestAnimationFrame(() => { story.scrollTop = 0; }); }
 }
 function renderChrome(){
-  $('tab-map').textContent = T().tab_map; $('tab-text').textContent = T().tab_text;
+  renderTabs();
   document.documentElement.lang = lang; document.documentElement.dir = T().dir === 'rtl' ? 'rtl' : 'ltr';
   $('title').textContent = L(B.title);
   $('back-label').textContent = L(B.site.title);
@@ -151,6 +162,7 @@ function renderChrome(){
   $('legend-btn').textContent = T().legend;
 }
 function setLayout(l){
+  closeEntry(false);
   layout = l; saveLayout(l);
   // the viewport has changed size, so the engine frames the page again
   V.resize?.();
@@ -192,6 +204,19 @@ function renderNav(reveal = true){
     return frag;
   };
   navEl.appendChild(build(B.tree, 0, ''));
+  if (HAS_G) {
+    const a = document.createElement('a'); a.className = 'pg gl'; a.href = pageLink(G); a.dataset.page = 'glossary';
+    if (isG()) a.setAttribute('aria-current', 'page');
+    a.textContent = T().glossary; navEl.appendChild(a);
+  }
+}
+// a contents link's page: its index, or the glossary
+const pageOf = a => a.dataset.page === 'glossary' ? G : Number(a.dataset.page);
+// the page a step leads to from page i, null at either end: the glossary is one step after the last page
+const stepFrom = (i, d) => i === G ? (d < 0 ? PAGES.length - 1 : null) : i + d < 0 ? null : i + d < PAGES.length ? i + d : HAS_G && d > 0 ? G : null;
+// phones: the bar's two tabs name the picture and the text, and on the glossary the list of terms and the entry
+function renderTabs(){
+  $('tab-map').textContent = isG() ? T().glossary_terms : T().tab_map; $('tab-text').textContent = isG() ? T().glossary_entry : T().tab_text;
 }
 // phones: the group path to the current page, the page itself, and the page count on the Contents button
 const pathTo = (nodes, index) => { for (const n of nodes) { if (n.type === 'page' && n.index === index) return []; if (n.type === 'group') { const r = pathTo(n.children, index); if (r) return [n, ...r]; } } return null; };
@@ -266,7 +291,62 @@ function renderStory(p, keep = false){
   legend.hidden = true; $('legend-btn').hidden = true; // the engine fills the legend and shows the button for a page that has one
   renderPeek();
   $('stepno').textContent = cur < 0 ? '' : `${num(cur + 1, T(), lang)} / ${num(PAGES.length, T(), lang)}`;
-  $('prev').disabled = cur <= 0; $('next').disabled = cur === PAGES.length - 1;
+  $('prev').disabled = cur <= 0; $('next').disabled = stepFrom(cur, 1) == null;
+}
+
+// ---------- the glossary ----------
+const entryEl = $('entry'), entryText = $('entry-text'), termsEl = $('terms');
+const glossaryReady = () => Promise.all(glossaryParts(lang).map(n => host.part(n)));
+const termList = () => Object.entries(B.glossary.entries).map(([id, e]) => ({ id, ...e }))
+  .sort((a, b) => L(a.title).localeCompare(L(b.title), lang) || (a.id < b.id ? -1 : 1));
+// an entry as it reads: its title, text and sources, and on the glossary the pages that bind it
+function entryHtml(id, appears){
+  const e = B.glossary.entries[id];
+  const sources = e.sources[lang].length ? `<h3>${esc(T().sources)}</h3><ol>${e.sources[lang].map(x => `<li dir="auto">${esc(x)}</li>`).join('')}</ol>` : '';
+  const on = appears && e.pages.length ? `<h3>${esc(T().glossary_appears)}</h3><ul class="appears">${e.pages.map(i => `<li><a href="${esc(pageLink(i))}" data-page="${i}">${esc(L(PAGES[i].title))}</a></li>`).join('')}</ul>` : '';
+  return `<h2 tabindex="-1">${esc(L(e.title))}</h2>${e.html[lang]}${sources}${on}`;
+}
+// The glossary: the list of terms where a page has its picture, and one entry where it has its text.
+function renderGlossary(){
+  const list = termList();
+  if (!list.some(e => e.id === term)) term = list[0].id;
+  document.body.dataset.view = 'glossary';
+  termsEl.hidden = false; termsEl.setAttribute('aria-label', T().glossary_terms);
+  termsEl.innerHTML = list.map(e => `<a class="pg" href="${esc(pageLink(G))}#term-${esc(e.id)}" data-gterm="${esc(e.id)}"${e.id === term ? ' aria-current="true"' : ''}>${esc(L(e.title))}</a>`).join('');
+  story.innerHTML = `<div class="date">${esc(T().glossary)}</div>${entryHtml(term, true)}`;
+  story.scrollTop = 0; chain.remove();
+  const title = L(B.glossary.entries[term].title);
+  document.title = `${title} - ${T().glossary} - ${L(B.title)}`;
+  $('crumbs').textContent = T().glossary; $('here').textContent = title;
+  $('contents').innerHTML = `${ICONS.list} ${esc(T().contents)}`; $('contents').setAttribute('aria-label', T().contents);
+  $('peek').hidden = true; $('stepno').textContent = '';
+  $('prev').disabled = false; $('next').disabled = true;
+  renderTabs();
+}
+function leaveGlossary(){ delete document.body.dataset.view; termsEl.hidden = true; renderTabs(); }
+function setTerm(id){ term = id; renderGlossary(); writeRoute(true); setTab('text'); }
+// the bound words of the open entry are marked in the text
+const markTerms = () => { for (const a of story.querySelectorAll('a.term')) a.setAttribute('aria-expanded', a.dataset.term === openTerm); };
+// The entry beside the page: a click on a bound word opens it, and it stays until the reader closes it.
+let entryFrom = null;
+function showEntry(id, from){
+  // the entry is for the page and the language it was asked on: a turn or a new language since drops it
+  const page = cur, spoken = lang;
+  glossaryReady().then(() => {
+    if (isG() || cur !== page || lang !== spoken || !B.glossary.entries?.[id]) return;
+    openTerm = id; if (from) entryFrom = from;
+    entryText.innerHTML = `<div class="entry-head"><span class="date">${esc(T().glossary)}</span><button type="button" id="entry-close">${ICONS.x} ${esc(T().close)}</button></div>${entryHtml(id, false)}`;
+    entryEl.hidden = false; entryEl.setAttribute('aria-label', T().glossary_entry);
+    document.body.classList.add('entry-open');
+    markTerms(); entryText.scrollTop = 0;
+    entryText.querySelector('h2').focus({ preventScroll: true });
+  });
+}
+function closeEntry(refocus = true){
+  if (!openTerm) return;
+  openTerm = null; entryEl.hidden = true; document.body.classList.remove('entry-open'); markTerms();
+  if (refocus && entryFrom?.isConnected) entryFrom.focus({ preventScroll: true });
+  entryFrom = null;
 }
 // A request for a page, a language or both. The route and the contents list follow at once. The page is drawn when
 // its parts have merged, which inside a loaded chunk is now.
@@ -285,20 +365,29 @@ function ask(change, { fromRoute = false, reveal = true, push = true } = {}){
 const go = (i, fromRoute, reveal = true) => ask({ cur: i }, { fromRoute, reveal });
 // the contents list marks the page asked for before it is drawn
 function markCurrent(){
-  for (const a of navEl.querySelectorAll('.pg')) { if (Number(a.dataset.page) === S.want.cur) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); }
+  for (const a of navEl.querySelectorAll('.pg')) { if (pageOf(a) === S.want.cur) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); }
 }
 // Draws the state the parts have merged for. first is the page the reader opened becoming whole: its text is on the
 // screen already, so only what the parts bring is added.
 function draw(d){
+  if (d.first && isG()) { renderGlossary(); return; }
   if (d.first) { if (foreign) { foreign = false; renderStory(here()); } else renderCredits(here()); if (engineHere && !mounted) mountNow(); return; }
-  const turned = d.again || d.cur !== cur, spoke = d.lang !== lang;
+  const turned = d.again || d.cur !== cur, spoke = d.lang !== lang, wasG = isG();
   lang = d.lang; cur = d.cur;
+  if (!isG()) lastPage = cur;
   if (spoke) renderChrome();
-  if (turned) { peekOn = true; closeImage(); setTab('map'); document.body.classList.remove('legend-open'); }
+  if (turned) { closeEntry(false); peekOn = true; closeImage(); setTab('map'); document.body.classList.remove('legend-open'); }
   renderNav(); if (turned && revealNext) revealCurrent();
+  // the glossary hides the picture and the engine hears nothing of it. A language chosen there reaches the engine
+  // when the reader is back on a page, since an engine may write into the text on a new language.
+  if (isG()) { renderGlossary(); return; }
+  if (wasG) leaveGlossary();
   renderStory(here());
+  // a new language draws the open entry again in it
+  if (openTerm) showEntry(openTerm);
   if (engineHere && !mounted) mountNow();
-  else { if (spoke) V.lang?.(lang); if (turned) V.show?.(here(), false); }
+  else { if (wasG) V.resize?.(); if (lang !== engineLang) V.lang?.(lang); if (turned) V.show?.(here(), false); }
+  engineLang = lang;
 }
 function revealCurrent(){
   const b = navEl.querySelector('.pg[aria-current="page"]'); if (!b) return;
@@ -309,17 +398,32 @@ function setLang(l, fromRoute){ savePref('lang', l); ask({ lang: l }, { fromRout
 function setPalette(id){ palette = id; applyPalette(id); $('theme').value = id; V.theme?.(); }
 // the back and forward buttons: the path names a language and a page, or a language alone for the first page
 addEventListener('popstate', () => {
-  const [l, page] = pathParts(), i = page ? pageIndex(page) : 0, change = {};
+  const [l, page] = pathParts(), i = page === 'glossary' && HAS_G ? G : page ? pageIndex(page) : 0, change = {};
   if (B.languages.includes(l) && l !== S.want.lang) { change.lang = l; savePref('lang', l); }
   if (i !== S.want.cur && (i >= 0 || !page)) change.cur = i;
-  if (Object.keys(change).length) ask(change, { fromRoute: true });
+  // the # names the glossary's entry, and the glossary's bare address its first one
+  const moved = Object.keys(change).length > 0;
+  if (i === G && termFromHash() !== term) { term = termFromHash(); if (!moved && isG() && S.whole) renderGlossary(); }
+  if (moved) ask(change, { fromRoute: true });
 });
 // links to a page step to it in place; a modified click opens the link as the browser does
 document.addEventListener('click', e => {
   const a = e.target.closest('a[data-page]');
   // before the language's file has merged, a link is a plain link to its page
   if (!booted || !a || e.button || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
-  e.preventDefault(); const inNav = !!a.closest('#nav'); if (inNav) closeSheet(); go(Number(a.dataset.page), false, !inNav);
+  e.preventDefault(); const inNav = !!a.closest('#nav'); if (inNav) closeSheet(); go(pageOf(a), false, !inNav);
+});
+// a bound word opens its entry beside the page, a term of the glossary's list shows its entry
+document.addEventListener('click', e => {
+  if (!booted || e.button || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+  if (e.target.closest('#entry-close')) { closeEntry(); return; }
+  const g = e.target.closest('a[data-gterm]');
+  if (g && isG() && S.whole) { e.preventDefault(); setTerm(g.dataset.gterm); return; }
+  const a = e.target.closest('a.term[data-term]');
+  if (!a || isG()) return;
+  e.preventDefault();
+  // a word of the entry that is open already leaves it open
+  if (a.dataset.term !== openTerm) showEntry(a.dataset.term, a);
 });
 $('contents').onclick = openSheet;
 $('tab-map').onclick = () => setTab('map');
@@ -356,13 +460,15 @@ $('layouts').onclick = e => { const b = e.target.closest('button[data-layout]');
 document.addEventListener('click', e => { const t = e.target.closest('[data-img]'); if (t) { e.stopPropagation(); openImage(t.dataset.img); } });
 document.addEventListener('keydown', e => {
   if (e.key === 'Enter' && e.target.matches('[data-img]')) openImage(e.target.dataset.img);
+  // Escape closes the open entry and nothing else, so what the engine has open stays
+  if (e.key === 'Escape' && openTerm && $('lightbox').hidden && $('settings').hidden) { closeEntry(); return; }
   if (e.key === 'Escape') { closeImage(); V.escape?.(); closeSheet(); showCredits(false); showSettings(false); }
   if (!booted || e.target.closest?.('input,textarea,select')) return;
   if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
     e.preventDefault(); // at either end the key does nothing, rather than scrolling the page or the viewport
     const step = (e.key === 'ArrowRight') === (T().dir !== 'rtl') ? 1 : -1; // right to left text reads forward to the left
     // a step counts from the page asked for last, so two quick steps go two pages
-    if (S.want.cur + step >= 0 && S.want.cur + step < PAGES.length) go(S.want.cur + step);
+    const to = stepFrom(S.want.cur, step); if (to != null) go(to);
   }
 });
 // pointing at a place the text links, or tabbing to it, shows it in the viewport. A phone shows the text or the
@@ -378,8 +484,8 @@ $('lightbox').addEventListener('click', e => { if (e.target.id === 'lightbox') c
 $('lang').onchange = e => setLang(e.target.value);
 $('theme').onchange = e => setPalette(e.target.value);
 $('mode').onchange = e => { mode = e.target.value; applyMode(mode); };
-$('prev').onclick = () => { if (S.want.cur > 0) go(S.want.cur - 1); };
-$('next').onclick = () => { if (S.want.cur < PAGES.length - 1) go(S.want.cur + 1); };
+$('prev').onclick = () => { const to = stepFrom(S.want.cur, -1); if (to != null) go(to); };
+$('next').onclick = () => { const to = stepFrom(S.want.cur, 1); if (to != null) go(to); };
 matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => V.theme?.());
 new MutationObserver(() => V.theme?.()).observe(document.documentElement, { attributes:true, attributeFilter:['data-theme'] });
 
@@ -404,19 +510,24 @@ function boot(){
   // The story's own address names no language, and its HTML holds the first page in the story's default one. For a
   // reader of another language that text stays until the page's chunk has merged, and is then drawn in theirs.
   foreign = !ROUTE && lang !== document.documentElement.lang;
-  renderChrome(); renderNav(); renderStory(here(), true);
+  renderChrome(); renderNav();
+  // the glossary's own HTML holds every entry, and stays until its parts have merged
+  if (isG()) { $('prev').disabled = false; $('next').disabled = true; } else renderStory(here(), true);
   performance.mark?.('ready');
   writeRoute(false);
 }
 // The engine mounts when it is here and the page on the screen has all its fields, whichever comes last. A classic
 // engine script in the page has set KITAP_ENGINE already; a module one sets it after this script and says so.
-const mountNow = () => { mounted = true; V = window.KITAP_ENGINE(host); V.show?.(here(), true); };
-const mount = () => { if (engineHere) return; engineHere = true; if (S.whole) mountNow(); };
+const mountNow = () => { mounted = true; engineLang = lang; V = window.KITAP_ENGINE(host); V.show?.(here(), true); };
+// the glossary shows no picture, so there the engine waits for the first page
+const mount = () => { if (engineHere) return; engineHere = true; if (S.whole && !isG()) mountNow(); };
 if (window.KITAP_ENGINE) mount(); else addEventListener('kitap-engine', mount, { once: true });
 afterLoad(() => {
   const follows = document.createElement('script'); follows.src = '../follows.js'; follows.onload = () => { CHAIN = window.KITAP_FOLLOWS?.[B.id] ?? null; if (booted) placeChain(); }; document.head.appendChild(follows);
   // an engine that starts late: its part of the bundle, its libraries and its own script, which run in their order
   if (KITAP_BUILD.base) host.part('base');
+  // the glossary's files, so a bound word opens its entry at once
+  if (HAS_G && !isG()) act(partStep(S, { type: 'load', names: glossaryParts(lang) }));
   let last = null;
   for (const x of KITAP_LATE) { last = document.createElement('script'); if (x.module) last.type = 'module'; last.async = false; last.src = x.src; document.head.appendChild(last); }
   last?.addEventListener('load', () => { if (window.KITAP_ENGINE) mount(); });

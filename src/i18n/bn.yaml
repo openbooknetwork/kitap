@@ -47,6 +47,10 @@ layout_right: "লেখা ডান দিকে"
 follows: "এই কাহিনিটি {story}-এর পরের অংশ।"
 next_story: "পরের কাহিনি: {story}"
 all_levels: "সব স্তর"
+glossary: শব্দকোষ
+glossary_terms: পরিভাষা
+glossary_entry: ভুক্তি
+glossary_appears: যেসব পাতায় আছে
 levels:
   beginner: "প্রাথমিক"
   intermediate: "মধ্যম"

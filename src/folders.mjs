@@ -8,6 +8,7 @@ export const isStory = d => fs.existsSync(path.join(d, 'story.yaml'));
 export const isImage = d => fs.readdirSync(d).some(f => /^image\.\w+$/.test(f)); // image.yaml or the image itself
 export const isBattle = d => fs.existsSync(path.join(d, 'battle.yaml')) || fs.existsSync(path.join(d, 'pages'));
 export const isZone = d => fs.existsSync(path.join(d, 'zone.geojson'));
+export const isEntry = d => fs.existsSync(path.join(d, 'entry.yaml')); // a glossary entry, see sozluk.mjs
 
 // The items below dir at any depth, by folder name. rel names the folders in the error for one name in two groups.
 // skip leaves out a folder and everything below it.
