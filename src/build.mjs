@@ -1,6 +1,6 @@
 // Walk content/<story>/, read the pages with their texts, images and catalogues, let the engine read its own files
 // and fields, and write dist/: the story bundle, a static page per step and language, the main page and the crawl
-// files. The engine is the package that draws the viewport; its hooks are documented in README.md.
+// files. The engine is the package that draws the viewport; its hooks are documented in docs/engine.md.
 import fs from 'fs';
 import path from 'path';
 import crypto from 'crypto';
