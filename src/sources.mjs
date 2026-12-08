@@ -15,6 +15,20 @@ const BLOCK = /<\/?(?:p|div|section|article|main|header|footer|nav|aside|ul|ol|l
 const NAMED = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ', ndash: '–', mdash: '—', hellip: '…', rsquo: '’', lsquo: '‘', rdquo: '”', ldquo: '“' };
 // a page with less text than this drew its content with a script
 const THIN = 400;
+// A site that takes the client for a bot answers with a check in place of the page, often with status 200: Anubis,
+// Cloudflare and the like. Such a page is short and says one of these, so a long article that quotes one is no check.
+// Each phrase is one a check page says and a text about history does not.
+const CHECK = new RegExp([
+  "Making sure you(?:'|’)re not a bot", 'Anubis is a compromise', 'Protected by Anubis',
+  'Checking (?:if the site connection is secure|your browser)', 'Performing security verification',
+  "Verif(?:y|ying) (?:that )?you(?: are|'re|’re) (?:a )?human", "confirm (?:that )?you(?: are|'re|’re) (?:a )?human",
+  'Are you a robot\\?', 'Pardon Our Interruption', 'unusual traffic from your', 'Attention Required! \\| Cloudflare',
+  'Enable JavaScript and cookies to continue', 'Please (?:complete|solve) the (?:security check|CAPTCHA)',
+].join('|'), 'i');
+const CHECK_LENGTH = 4000;
+// text is a page's text, with or without the line of its URL that this command writes above it
+export const botCheck = text => { const body = text.replace(/^https?:\/\/\S+\n+/, ''); return body.length < CHECK_LENGTH && CHECK.test(body); };
+const CHECKED = 'the site answered with a bot check in place of the page';
 
 // The first {{Infobox ...}} template, found by counting braces
 function infobox(text) {
@@ -92,8 +106,22 @@ export async function sources({ root = process.cwd(), story, log = console.log, 
       const wiki = url.match(WIKI);
       const base = path.join(out, wiki ? decodeURIComponent(wiki[2]).replace(/[\/\\:*?"<>|]/g, '_') : slug(url));
       const file = wiki ? `${base}.wiki` : fs.existsSync(`${base}.pdf`) ? `${base}.pdf` : `${base}.txt`;
+      // a bot check that an earlier run kept as the page's text is moved aside, so the page is asked for again and
+      // nothing a person wrote is lost
+      if (file.endsWith('.txt') && fs.existsSync(file) && botCheck(fs.readFileSync(file, 'utf8'))) {
+        fs.renameSync(file, `${file}.bot-check`);
+        log(`moved ${rel(file)} to ${rel(file)}.bot-check: it holds a bot check and not the page`);
+      }
       // a page saved from a browser as .html is read like a fetched one
-      if (!wiki && !fs.existsSync(file) && fs.existsSync(`${base}.html`)) fs.writeFileSync(file, `${url}\n\n${pageText(fs.readFileSync(`${base}.html`, 'utf8'))}\n`);
+      if (!wiki && !fs.existsSync(file) && fs.existsSync(`${base}.html`)) {
+        const saved = pageText(fs.readFileSync(`${base}.html`, 'utf8'));
+        if (botCheck(saved) || saved.length < THIN) {
+          failed.push(url);
+          log(`FAILED ${url}\n      ${rel(base)}.html holds ${botCheck(saved) ? 'a bot check and not the page' : `${saved.length} characters of text`}: save the page from a browser once it shows`);
+          continue;
+        }
+        fs.writeFileSync(file, `${url}\n\n${saved}\n`);
+      }
       if (fs.existsSync(file)) {
         if (file.endsWith('.pdf')) pdfText(file);
         kept.push(rel(file));
@@ -113,6 +141,7 @@ export async function sources({ root = process.cwd(), story, log = console.log, 
             written.push(rel(`${base}.pdf`));
           } else {
             const raw = bytes.toString('utf8'), text = /<html|<body|<!doctype html/i.test(raw) ? pageText(raw) : raw.trim();
+            if (botCheck(text)) throw new Error(CHECKED);
             if (text.length < THIN) throw new Error(`the page gave ${text.length} characters of text`);
             fs.writeFileSync(file, `${url}\n\n${text}\n`);
             written.push(rel(file));

@@ -53,4 +53,6 @@ keyed by story, then page: `{ queries: [search terms], articles: [Wikipedia titl
 per line with `#` for comments, and its files go to `.<name>/` beside it: `references.urls` fills `.references/`. A
 Wikipedia article is saved as `<Title>.wiki`, its wikitext, and `<Title>.infobox.txt`. A PDF is saved as it is, with a
 `.txt` beside it where `pdftotext` is installed (`brew install poppler`). Any other page is saved as its text. A file
-that is there is kept, so a page saved from a browser under the name the command prints counts as fetched.
+that is there is kept, so a page saved from a browser under the name the command prints counts as fetched. A site
+that takes the command for a bot answers with a check in place of the page. The command reports such a page as
+failed, moves one an earlier run kept aside as `<file>.bot-check`, and refuses one saved by hand.
