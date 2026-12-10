@@ -8,6 +8,7 @@ kitap i18n [<lang>] [--story <id>] [--stale | --stamp | --check]
 kitap image <file or url> <name> --caption <text> [--credit <text>] [--source <url>] [--story <id>]
 kitap image-candidates <story> --queries <file> [--limit <n>] [--pages <id,id>] [--out <name>]
 kitap sources <story>
+kitap worktree <story>
 kitap rehash | kitap upload [--story <id>] [--dry-run] | kitap deploy [--dry-run]
 ```
 
@@ -56,3 +57,12 @@ Wikipedia article is saved as `<Title>.wiki`, its wikitext, and `<Title>.infobox
 that is there is kept, so a page saved from a browser under the name the command prints counts as fetched. A site
 that takes the command for a bot answers with a check in place of the page. The command reports such a page as
 failed, moves one an earlier run kept aside as `<file>.bot-check`, and refuses one saved by hand.
+
+`worktree` makes a git worktree for a story and sets it up. A story is made on the branch named by its id, and the
+worktree is the folder `<book>-<story>` beside the main checkout, which stays on `main`. A branch that is there is
+used, one on `origin` alone is tracked, and a new one starts from `main`. The files of the story's folder and of
+`content/shared/` that git ignores in the main checkout, such as `.references/` and the images, are cloned into the
+worktree where it has none. The main checkout keeps its own: `git worktree remove` deletes a worktree's ignored
+files, so save them before you remove one. Then `npm ci` runs there, and the book's own setup where its
+`package.json` has a script `worktree`: it runs as `npm run worktree -- <story>`, with `KITAP_MAIN`, the main
+checkout's folder, and `KITAP_STORY`. A second run goes on where the first stopped.

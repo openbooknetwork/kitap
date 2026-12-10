@@ -126,6 +126,7 @@ default language's, with a warning. Binding a word marks no translation as chang
 | `kitap image <file or url> <name>` | adds an image |
 | `kitap image-candidates <story>` | searches Wikimedia Commons for each page's images |
 | `kitap sources <story>` | downloads the reading a story is written from |
+| `kitap worktree <story>` | makes a git worktree for the story's branch and sets it up |
 | `kitap rehash`, `upload`, `deploy` | the image hashes, the asset store, the site |
 
 An engine's own binary runs the same commands with its engine, `harita build` for instance, and adds its own.
