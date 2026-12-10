@@ -47,6 +47,10 @@ layout_right: "Văn bản bên phải"
 follows: "Câu chuyện này nối tiếp {story}."
 next_story: "Câu chuyện tiếp theo: {story}"
 all_levels: "Tất cả cấp độ"
+stories: Câu chuyện
+collections: Bộ sưu tập
+search_collections: "Tìm bộ sưu tập"
+no_collection_match: "Không có bộ sưu tập nào khớp với “{q}”."
 glossary: Bảng thuật ngữ
 glossary_terms: Thuật ngữ
 glossary_entry: Mục từ

@@ -47,6 +47,10 @@ layout_right: "본문 오른쪽"
 follows: "이 이야기는 {story}에 이어집니다."
 next_story: "다음 이야기: {story}"
 all_levels: "모든 수준"
+stories: 이야기
+collections: 컬렉션
+search_collections: "컬렉션 검색"
+no_collection_match: "“{q}”에 해당하는 컬렉션이 없습니다."
 glossary: 용어집
 glossary_terms: 용어
 glossary_entry: 항목

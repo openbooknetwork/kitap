@@ -9,7 +9,7 @@ import { fileURLToPath } from 'url';
 import { createRequire } from 'module';
 import yaml from 'js-yaml';
 import { marked } from 'marked';
-import { check, Site, storySchema, pageSchema, Group, ImageFolder, ImageNames, Themes } from './schema.mjs';
+import { check, Site, Collection, storySchema, pageSchema, Group, ImageFolder, ImageNames, Themes } from './schema.mjs';
 import { loadCatalogues, translator, flatten, unflatten } from './i18n.mjs';
 import { esc, ordinals, PLACE, siteContext, storyFiles, siteFiles } from './pages.mjs';
 import { libraryItems, storyFolders, isImage, isBattle, isZone, isEntry } from './folders.mjs';
@@ -646,8 +646,52 @@ function storyNames(p) {
   if (exists(path.join(p.content, 'shared', 'story.yaml'))) fail('content/shared/story.yaml', 'content/shared/ holds what the stories share, move this story to a folder of another name');
   try { p.storyDirs = storyFolders(p.content, p.rel); } catch (err) { fail('content/', err.message); }
   // a story's folder in dist/ sits beside the ones kitap writes
-  for (const id of ['assets', 'vendor']) if (p.storyDirs.has(id)) fail(p.rel(p.storyDirs.get(id)), `kitap writes dist/${id}/, give the story another folder name`);
+  for (const id of ['assets', 'vendor', 'collections']) if (p.storyDirs.has(id)) fail(p.rel(p.storyDirs.get(id)), `kitap writes dist/${id}/, give the story another folder name`);
   return [...p.storyDirs.keys()];
+}
+
+// The collections of the book: each collections/<id>.yaml names a set of stories under a title. They are listed in
+// the order of their file names, and a number before the id, as in 010-ottoman-history.yaml, orders them. known holds
+// the id of every story of the book. onProblem(line) takes each problem and the reading goes on, else the first throws.
+function readCollections(p, known, onProblem = null) {
+  const dir = path.join(p.root, 'collections'), seen = new Map();
+  const problem = (file, msg) => { if (onProblem) onProblem(`${file}: ${msg}`); else fail(file, msg); };
+  return listFiles(dir, '.yaml').flatMap(f => {
+    const file = `collections/${f}`, id = idOf(f.slice(0, -5));
+    if (!/^[a-z0-9][a-z0-9-]*$/.test(id)) { problem(file, 'a collection is named by its file, in lowercase letters, digits and dashes, such as ottoman-history.yaml'); return []; }
+    if (seen.has(id)) { problem(file, `${seen.get(id)} names the collection "${id}" already, rename one`); return []; }
+    seen.set(id, file);
+    let c;
+    try { c = p.readYaml(path.join(dir, f), Collection); } catch (err) { if (!onProblem) throw err; onProblem(err.message); return []; }
+    for (const s of new Set(c.stories.filter((s, i) => c.stories.indexOf(s) !== i))) problem(file, `stories lists "${s}" twice`);
+    for (const s of new Set(c.stories)) if (!known.has(s)) problem(file, `unknown story "${s}", the stories are ${[...known].join(', ')}`);
+    if (c.cover && !c.stories.includes(c.cover)) problem(file, `cover names "${c.cover}", and a collection takes its cover from one of its stories: ${c.stories.join(', ')}`);
+    return [{ id, file, ...c }];
+  });
+}
+// every story of the book as its story.yaml reads, the drafts too; one that does not read is left out
+const storyMetas = (p, names) => names.flatMap(s => { try { const m = p.loadYaml(path.join(p.storyDirs.get(s), 'story.yaml')); return m?.id ? [m] : []; } catch { return []; } });
+
+// Every problem in the book's collections, for kitap check collections: a file whose fields do not read, a story no
+// folder holds, a story listed twice, two files of one id, a title without the site's default language. A draft in a
+// collection is said and is no problem.
+function checkCollections(p) {
+  const problems = [], dir = path.join(p.root, 'collections');
+  try {
+    const metas = storyMetas(p, storyNames(p)), drafts = new Set(metas.filter(m => m.draft === true).map(m => m.id));
+    const found = readCollections(p, new Set(metas.map(m => m.id)), m => problems.push(m));
+    for (const f of exists(dir) ? fs.readdirSync(dir).sort() : []) if (!f.startsWith('.') && !f.endsWith('.yaml')) problems.push(`collections/${f}: is not read, a collection is a file collections/<id>.yaml`);
+    if (!found.length && !problems.length) problems.push('collections/: no collection, add collections/<id>.yaml with a title and the stories it holds');
+    const site = readSite(p), def = site.default_language ?? site.languages?.[0] ?? null;
+    for (const c of found) {
+      for (const k of ['title', 'summary']) if (def && c[k] && typeof c[k] === 'object' && c[k][def] == null) problems.push(`${c.file}: ${k} has no "${def}" text, the site's default language`);
+      const coverOf = metas.find(m => m.id === c.cover);
+      if (coverOf && !coverOf.cover) problems.push(`${c.file}: cover names "${c.cover}", a story without a cover`);
+      const out = c.stories.filter(s => drafts.has(s));
+      if (out.length) p.log(`${c.file}: ${out.join(', ')} ${out.length === 1 ? 'is a draft' : 'are drafts'}, left out of the collection${out.length === new Set(c.stories).size ? ', which has no page until one is published' : ''}`);
+    }
+  } catch (err) { problems.push(err.message); }
+  return problems;
 }
 
 // The site index. site.yaml is optional: the folder name, alphabetical order and the cool theme stand in.
@@ -664,6 +708,16 @@ function buildIndex(p, cards, site, engine) {
     if (site.levels && c.level && !site.levels.includes(c.level)) fail(at, `level is "${c.level}", site.yaml lists the levels ${site.levels.join(', ')}`);
     if (!site.levels && c.level) fail(at, `level is "${c.level}", and site.yaml lists no levels: add levels: [${c.level}] to site.yaml`);
   }
+  // a collection lists stories of the book. One that is a draft, or outside a build of one story, is left out of
+  // it, and a collection with no story left has no page.
+  // Its cover is the cover of the story it names, else of its first story that has one.
+  const collections = readCollections(p, site.known).map(c => {
+    const stories = c.stories.filter(id => order.includes(id)), card = id => cards.find(x => x.id === id);
+    if (c.cover && card(c.cover) && !card(c.cover).cover) fail(c.file, `cover names "${c.cover}", a story without a cover`);
+    const from = (c.cover && stories.includes(c.cover) ? card(c.cover) : null) ?? stories.map(card).find(x => x.cover) ?? null;
+    return { id: c.id, title: T(c.title, `collections.${c.id}.title`), summary: c.summary ? T(c.summary, `collections.${c.id}.summary`) : {}, stories,
+      coverStory: from?.id ?? null, cover: from?.cover ?? null, coverDark: from?.coverDark ?? null, coverOg: from?.coverOg ?? null };
+  }).filter(c => c.stories.length);
   const placeOf = dir => {
     const file = [path.join(p.content, dir, 'story.yaml'), path.join(p.root, dir, 'story.yaml')].find(exists);
     try { return file ? engine.home.place(p.loadYaml(file)) ?? null : null; } catch { return null; }
@@ -675,6 +729,7 @@ function buildIndex(p, cards, site, engine) {
     stories: order.map(id => { const { dir, i18n, objects, folderI18n, pageTexts, localKeys, redirects, tree, coverOg, ...card } = cards.find(c => c.id === id); return site.home && engine.home.place ? { ...card, place: placeOf(dir) } : card; }),
     home: site.home ?? null,
     themes: themeList(site.themes, ui, langs), defaultTheme: site.theme, levels: site.levels ? levelList(site.levels, ui, langs) : null,
+    collections: collections.length ? collections : null,
   };
   for (const [lang, r] of Object.entries(report())) {
     if (r.missing.length) p.log(`site ${lang}: ${r.missing.length} of ${r.total} strings missing (kitap i18n ${lang})`);
@@ -691,8 +746,10 @@ function buildIndex(p, cards, site, engine) {
   const notFoundUi = uiFor([...new Set([...langs, ...cards.flatMap(c => c.languages)])], p.root, engine);
   const image = order.map(id => cards.find(c => c.id === id).coverOg).find(Boolean) ?? null;
   const files = siteFiles({ shell: INDEX.replace('/*__THEMES_CSS__*/', () => css), data, image, site: site.context, common: COMMON, themeCss: css, ui: notFoundUi });
+  // the pages of a collection that went leave no file behind
+  for (const l of ['', ...langs]) fs.rmSync(path.join(p.dist, l, 'collections'), { recursive: true, force: true });
   for (const [f, text] of Object.entries(files)) writeFile(path.join(p.dist, f), text);
-  p.log(`wrote dist/index.html (${data.stories.length} stories)`);
+  p.log(`wrote dist/index.html (${data.stories.length} stories${collections.length ? `, ${collections.length} collection${collections.length === 1 ? '' : 's'}` : ''})`);
 }
 
 // The engine of a build: the one handed in, else the one site.yaml names, resolved from the project.
@@ -727,8 +784,11 @@ function bookChecks(root) {
 // limits the check to those page ids and to the files outside any page. The checks of plugins/checks/ run after
 // kitap's own. Returns the problems, [] when there are none.
 // places lists, per text file, the names the page's items carry that the text writes without a link
+// The story name collections checks the files of collections/ in place of a story.
 export function checkStory({ root = process.cwd(), story, pages = [], places = false, log = console.log, engine = null } = {}) {
   const p = project(root, log);
+  // no story is named collections, so the name asks for the check of the collections
+  if (story === 'collections') return checkCollections(p);
   const stories = storyNames(p);
   if (!stories.includes(story)) fail('content/', `"${story}" is not a story folder, the stories are ${stories.join(', ')}`);
   const storyDir = p.storyDirs.get(story);
@@ -846,6 +906,9 @@ export function buildPages({ root = process.cwd(), log = console.log, strict = f
   for (const [s, m] of metas) if (codes.has(m.id)) fail(p.rel(storyFile(s)), `the story id "${m.id}" is also a language code, and both would be the folder dist/${m.id}/, so give the story another id`);
   // dist/assets/ holds the images and objects of a --local-assets build
   for (const [s, m] of metas) if (m.id === 'assets') fail(p.rel(storyFile(s)), `the story id "${m.id}" names the folder dist/${m.id}/ that holds the images and objects of a --local-assets build, so give the story another id`);
+  for (const [s, m] of metas) if (m.id === 'collections') fail(p.rel(storyFile(s)), `the story id "${m.id}" names the folder dist/${m.id}/ that holds the pages of the collections, so give the story another id`);
+  // every story of the book by its id, the drafts too: a collection may name one that this build leaves out
+  site.known = new Set(storyMetas(p, every).map(m => m.id));
   // a story follows one story of the book and one story follows it, so the stories form chains with one next story
   const named = new Map(metas.map(([s, m]) => [m.id, [s, m]])), after = new Map();
   for (const [s, m] of metas) {

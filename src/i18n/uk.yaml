@@ -47,6 +47,10 @@ layout_right: "Текст праворуч"
 follows: "Ця історія продовжує: {story}."
 next_story: "Наступна історія: {story}"
 all_levels: "Усі рівні"
+stories: Історії
+collections: Добірки
+search_collections: "Пошук добірок"
+no_collection_match: "Жодна добірка не відповідає запиту «{q}»."
 glossary: Глосарій
 glossary_terms: Терміни
 glossary_entry: Стаття

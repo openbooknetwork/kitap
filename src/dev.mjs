@@ -25,7 +25,7 @@ export function watchDirs({ root, story = null, engine = null }) {
   };
   const own = story ? find(CONTENT) : null;
   const content = own ? [own, path.join(CONTENT, 'shared')] : [CONTENT];
-  return [...content, path.join(root, 'i18n'), path.join(root, 'plugins'), path.join(PKG, 'src'), ...(engine ? [path.join(path.dirname(engine), '..', 'src')] : [])].filter(fs.existsSync);
+  return [...content, path.join(root, 'i18n'), path.join(root, 'collections'), path.join(root, 'plugins'), path.join(PKG, 'src'), ...(engine ? [path.join(path.dirname(engine), '..', 'src')] : [])].filter(fs.existsSync);
 }
 
 // Serve root/dist on the port and rebuild on changes: a change in one story's folder rebuilds that story and the main

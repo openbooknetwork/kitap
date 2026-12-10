@@ -207,15 +207,29 @@ function markdown(B, lang, texts, imageUrl, terms = [], glossary = {}) {
 export function siteFiles({ shell, data: S, image: imageIn = null, site: siteIn, common, themeCss, ui }) {
   const site = { ...siteIn, title: S.title }, files = {}, langs = S.languages, def = S.defaultLanguage;
   const storyLang = (s, l) => s.languages.includes(l) ? l : s.defaultLanguage;
-  const homeAt = l => `${l}/`;
+  const homeAt = l => `${l}/`, listAt = l => `${l}/collections/`, collectionAt = id => l => `${l}/collections/${id}/`;
   const image = imageIn && site.url ? site.abs(imageIn) : null;
 
-  const main = (lang, base, bare) => {
+  // view is the main page, the list of the collections, or one collection with its stories in its own order
+  const main = (lang, base, bare, view = 'home', collection = null) => {
     const L = f => pick(f, lang, def), T = S.ui[lang];
+    const at = view === 'home' ? homeAt : view === 'collections' ? listAt : collectionAt(collection.id);
+    const title = view === 'home' ? L(S.title) : `${view === 'collections' ? T.collections : L(collection.title)} · ${L(S.title)}`;
+    const intro = view === 'home' ? L(S.intro) : view === 'collection' ? L(collection.summary) : '';
+    const stories = collection ? collection.stories.map(id => S.stories.find(s => s.id === id)) : S.stories, levels = collection ? null : S.levels;
+    // a book with collections has two lists, its stories and its collections, and every page links both
+    const tab = (href, name, on) => `<a href="${href}"${on ? ` aria-current="${on}"` : ''}>${esc(name)}</a>`;
+    const tabs = !S.collections ? '' : tab(homeAt(lang), T.stories, view === 'home' ? 'page' : '') + tab(listAt(lang), T.collections, view === 'collections' ? 'page' : view === 'collection' ? 'true' : '');
     // the same order as the main page's script gives: by level where the site has levels, then by title
-    const groups = !S.levels ? [{ level: null, stories: S.stories }]
-      : S.levels.map(level => ({ level, stories: S.stories.filter(s => s.level === level.id).sort((a, b) => L(a.title).localeCompare(L(b.title), lang)) })).filter(g => g.stories.length);
-    const rows = groups.map(g => (g.level ? `
+    const groups = !levels ? [{ level: null, stories }]
+      : levels.map(level => ({ level, stories: stories.filter(s => s.level === level.id).sort((a, b) => L(a.title).localeCompare(L(b.title), lang)) })).filter(g => g.stories.length);
+    const rows = view === 'collections' ? S.collections.map(c => `
+    <li class="row">
+      <a href="${collectionAt(c.id)(lang)}" data-collection="${esc(c.id)}">
+        <span class="span">${num(c.stories.length, T, lang)}</span><h2>${esc(L(c.title))}</h2>
+        <span class="brief">${esc(L(c.summary))}</span>
+      </a>
+    </li>`).join('') : groups.map(g => (g.level ? `
     <li class="level">${esc(L(g.level.name))} <small>${num(g.stories.length, T, lang)}</small></li>` : '') + g.stories.map(s => (`
     <li class="row">
       <a href="${esc(s.id)}/${storyLang(s, lang)}/" data-id="${esc(s.id)}">
@@ -224,21 +238,37 @@ export function siteFiles({ shell, data: S, image: imageIn = null, site: siteIn,
       </a>
     </li>`)).join('')).join('');
     let html = fill(shell, '<html lang="en">', `<html lang="${lang}" dir="${T.dir}">`);
-    html = fill(html, '<!--__HEAD__-->', head({ base, title: L(S.title), description: describe(L(S.intro)), lang, site,
-      canonical: site.url ? site.abs(homeAt(lang)) : null, alternates: bare ? [] : alternatesFor(site, langs, def, homeAt), image }));
+    html = fill(html, '<!--__HEAD__-->', head({ base, title, description: describe(intro || L(S.intro)), lang, site,
+      canonical: site.url ? site.abs(at(lang)) : null, alternates: bare ? [] : alternatesFor(site, langs, def, at),
+      image: collection?.coverOg && site.url ? site.abs(collection.coverOg) : image }));
+    html = fill(html, '<div class="wrap" id="wrap" data-view="home">', `<div class="wrap" id="wrap" data-view="${view}">`);
     html = fill(html, '<h1 id="title"></h1>', `<h1 id="title">${esc(L(S.title))}</h1>`);
-    html = fill(html, '<p class="intro" id="intro"></p>', `<p class="intro" id="intro">${esc(L(S.intro))}</p>`);
+    html = fill(html, '<nav class="tabs" id="tabs"></nav>', `<nav class="tabs" id="tabs">${tabs}</nav>`);
+    html = fill(html, '<h2 class="heading" id="heading"></h2>', `<h2 class="heading" id="heading">${collection ? esc(L(collection.title)) : ''}</h2>`);
+    html = fill(html, '<p class="intro" id="intro"></p>', `<p class="intro" id="intro">${esc(intro)}</p>`);
     html = fill(html, '<ul class="rows" id="rows"></ul>', `<ul class="rows" id="rows">${rows}</ul>`);
     // a site whose engine has no view on the main page shows the story in hand alone, with no empty box above it
     if (!S.home) html = fill(html, '<div class="place" id="place"></div>', '<div class="place" id="place" hidden></div>');
-    return fill(html, 'const SITE = null;', `const ROUTE = ${scriptJson(bare ? null : { lang })};\nconst SITE = ${scriptJson(S)};`);
+    const route = { ...(bare ? {} : { lang }), ...(view === 'home' ? {} : { view }), ...(collection ? { id: collection.id } : {}) };
+    return fill(html, 'const SITE = null;', `const ROUTE = ${scriptJson(Object.keys(route).length ? route : null)};\nconst SITE = ${scriptJson(S)};`);
   };
   files['index.html'] = main(def, './', true);
   for (const lang of langs) files[`${lang}/index.html`] = main(lang, '../', false);
+  // /collections/ lists the collections and /collections/<id>/ one collection's stories: bare in the default language,
+  // and below each language's folder as the main page is
+  if (S.collections) {
+    files['collections/index.html'] = main(def, '../', true, 'collections');
+    for (const lang of langs) files[`${lang}/collections/index.html`] = main(lang, '../../', false, 'collections');
+    for (const c of S.collections) {
+      files[`collections/${c.id}/index.html`] = main(def, '../../', true, 'collection', c);
+      for (const lang of langs) files[`${lang}/collections/${c.id}/index.html`] = main(lang, '../../../', false, 'collection', c);
+    }
+  }
   files['404.html'] = notFound({ S, site, common, themeCss, ui });
 
   if (site.url) {
-    files['sitemap-main.xml'] = urlset(langs.map(l => ({ loc: site.abs(homeAt(l)), alternates: alternatesFor(site, langs, def, homeAt) })));
+    const ats = [homeAt, ...(S.collections ? [listAt, ...S.collections.map(c => collectionAt(c.id))] : [])];
+    files['sitemap-main.xml'] = urlset(ats.flatMap(at => langs.map(l => ({ loc: site.abs(at(l)), alternates: alternatesFor(site, langs, def, at) }))));
     files['sitemap.xml'] = `<?xml version="1.0" encoding="UTF-8"?>
 <sitemapindex xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
 ${['sitemap-main.xml', ...S.stories.map(s => `${s.id}/sitemap.xml`)].map(f => `<sitemap><loc>${esc(site.abs(f))}</loc></sitemap>`).join('\n')}
@@ -254,7 +284,9 @@ ${['sitemap-main.xml', ...S.stories.map(s => `${s.id}/sitemap.xml`)].map(f => `<
         const sl = storyLang(s, def), others = s.languages.filter(l => l !== sl);
         const also = others.length ? ` Also in ${others.map(l => `[${S.ui[l]?.name ?? l}](${site.abs(`${s.id}/${l}.md`)})`).join(', ')}.` : '';
         return `- [${pick(s.title, sl, s.defaultLanguage)}](${site.abs(`${s.id}/${sl}.md`)}): ${pick(s.summary, sl, s.defaultLanguage)}${also}`;
-      }), ''])].join('\n');
+      }), '']),
+      // each collection with the stories it holds, in its order
+      ...(S.collections ? [`## ${S.ui[def].collections}`, '', ...S.collections.map(c => `- [${L(c.title)}](${site.abs(collectionAt(c.id)(def))}): ${[L(c.summary), `${c.stories.map(id => { const s = S.stories.find(x => x.id === id); return pick(s.title, storyLang(s, def), s.defaultLanguage); }).join('; ')}.`].filter(Boolean).join(' ')}`), ''] : [])].join('\n');
   }
   return files;
 }

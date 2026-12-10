@@ -47,6 +47,10 @@ layout_right: "पाठ दाईं ओर"
 follows: "यह कहानी {story} के बाद आती है।"
 next_story: "अगली कहानी: {story}"
 all_levels: "सभी स्तर"
+stories: कहानियाँ
+collections: संग्रह
+search_collections: "संग्रह खोजें"
+no_collection_match: "“{q}” से मेल खाता कोई संग्रह नहीं है।"
 glossary: शब्दावली
 glossary_terms: शब्द
 glossary_entry: प्रविष्टि

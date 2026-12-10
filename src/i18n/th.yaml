@@ -47,6 +47,10 @@ layout_right: "ข้อความด้านขวา"
 follows: "เรื่องนี้ต่อจาก {story}"
 next_story: "เรื่องถัดไป: {story}"
 all_levels: "ทุกระดับ"
+stories: เรื่อง
+collections: คอลเลกชัน
+search_collections: "ค้นหาคอลเลกชัน"
+no_collection_match: "ไม่มีคอลเลกชันที่ตรงกับ “{q}”"
 glossary: อภิธานศัพท์
 glossary_terms: คำศัพท์
 glossary_entry: รายการ

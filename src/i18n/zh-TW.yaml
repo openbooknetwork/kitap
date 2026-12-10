@@ -47,6 +47,10 @@ layout_right: "文字在右"
 follows: "本故事承接《{story}》。"
 next_story: "下一個故事：{story}"
 all_levels: "所有級別"
+stories: 故事
+collections: 合輯
+search_collections: "搜尋合輯"
+no_collection_match: "沒有符合「{q}」的合輯。"
 glossary: 術語表
 glossary_terms: 術語
 glossary_entry: 條目

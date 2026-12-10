@@ -91,6 +91,79 @@ test('levels in site.yaml give every story a level and group the main page by le
   await assert.rejects(make(root), /level is "advanced", and site\.yaml lists no levels/);
 });
 
+test('collections/<id>.yaml gives a list of the collections and a page per collection, in every language', async () => {
+  const root = copy(), second = 'content/second-story/story.yaml', file = 'collections/010-two-tales.yaml';
+  fs.cpSync(path.join(root, 'content/first-story'), path.join(root, 'content/second-story'), { recursive: true });
+  edit(root, second, 'id: first-story', 'id: second-story');
+  fs.appendFileSync(path.join(root, 'site.yaml'), '\nurl: https://book.example/\n');
+  await make(root);
+  assert.ok(read(root, 'dist/en/index.html').includes('"collections":null') && !fs.existsSync(path.join(root, 'dist/collections')), 'a book without collections has no page of them');
+  fs.mkdirSync(path.join(root, 'collections'));
+  const write = stories => fs.writeFileSync(path.join(root, file), `title: Two tales\nsummary: Both of them.\nstories: [${stories}]\n`);
+  write('second-story, nowhere');
+  await assert.rejects(make(root), /collections\/010-two-tales\.yaml: unknown story "nowhere", the stories are first-story, second-story/);
+  write('second-story, second-story');
+  await assert.rejects(make(root), /stories lists "second-story" twice/);
+  // a collection's cover is the cover of one of its stories
+  fs.writeFileSync(path.join(root, file), 'title: Two tales\ncover: nowhere\nstories: [second-story]\n');
+  await assert.rejects(make(root), /cover names "nowhere", and a collection takes its cover from one of its stories: second-story/);
+  edit(root, file, 'cover: nowhere', 'cover: second-story');
+  await assert.rejects(make(root), /cover names "second-story", a story without a cover/);
+  assert.match(check({ root, story: 'collections', engine: plain, log: quiet }).join('\n'), /cover names "second-story", a story without a cover/);
+  write('second-story, first-story');
+  fs.writeFileSync(path.join(root, 'collections/020-two-tales.yaml'), read(root, file));
+  await assert.rejects(make(root), /collections\/020-two-tales\.yaml: collections\/010-two-tales\.yaml names the collection "two-tales" already/);
+  // check collections says every problem at once, and a build stops on the first
+  write('second-story, nowhere, nowhere');
+  fs.writeFileSync(path.join(root, 'collections/bad.yaml'), 'stories: []\n');
+  fs.writeFileSync(path.join(root, 'collections/notes.txt'), '');
+  const problems = check({ root, story: 'collections', engine: plain, log: quiet });
+  for (const m of [/020-two-tales\.yaml: collections\/010-two-tales\.yaml names the collection "two-tales" already/, /010-two-tales\.yaml: stories lists "nowhere" twice/, /010-two-tales\.yaml: unknown story "nowhere"/, /collections\/bad\.yaml:\n.*title/, /collections\/notes\.txt: is not read/])
+    assert.ok(problems.some(p => m.test(p)), `check collections says ${m}`);
+  assert.equal(problems.length, 5);
+  for (const f of ['020-two-tales.yaml', 'bad.yaml', 'notes.txt']) fs.rmSync(path.join(root, 'collections', f));
+  write('second-story, first-story');
+  assert.deepEqual(check({ root, story: 'collections', engine: plain, log: quiet }), []);
+  await make(root);
+  const home = read(root, 'dist/en/index.html'), list = read(root, 'dist/en/collections/index.html'), one = read(root, 'dist/en/collections/two-tales/index.html');
+  assert.ok(home.includes('<nav class="tabs" id="tabs"><a href="en/" aria-current="page">Stories</a><a href="en/collections/">Collections</a></nav>'), 'the main page links its stories and its collections');
+  assert.ok(list.includes('<base href="../../">') && list.includes('const ROUTE = {"lang":"en","view":"collections"};'));
+  assert.ok(list.includes('<a href="en/collections/two-tales/" data-collection="two-tales">') && list.includes('<span class="span">2</span><h2>Two tales</h2>'), 'the list names each collection with its count of stories');
+  assert.ok(list.includes('<link rel="canonical" href="https://book.example/en/collections/">'));
+  assert.ok(list.includes('"search_collections":"Search collections"') && list.includes("S.ui[lang].no_collection_match"), 'the list is searched as the stories are');
+  assert.ok(one.includes('<base href="../../../">') && one.includes('<title>Two tales · Example book</title>') && one.includes('<p class="intro" id="intro">Both of them.</p>'));
+  assert.ok(one.indexOf('data-id="second-story"') > 0 && one.indexOf('data-id="second-story"') < one.indexOf('data-id="first-story"'), 'a collection lists its stories in its own order');
+  assert.ok(one.includes('<a href="en/">Stories</a><a href="en/collections/" aria-current="true">Collections</a></nav>') && one.includes('<h2 class="heading" id="heading">Two tales</h2>'), 'a collection leads back to both lists under its own title');
+  assert.ok(read(root, 'dist/collections/two-tales/index.html').includes('const ROUTE = {"view":"collection","id":"two-tales"};'), 'the address without a language serves the default one');
+  assert.ok(read(root, 'dist/sitemap-main.xml').includes('<loc>https://book.example/en/collections/two-tales/</loc>'));
+  assert.ok(read(root, 'dist/llms.txt').includes('## Collections\n\n- [Two tales](https://book.example/en/collections/two-tales/): Both of them.'));
+  // a draft leaves its collection, and a collection with no story left leaves the site with its pages
+  fs.appendFileSync(path.join(root, second), '\ndraft: true\n');
+  await make(root);
+  const left = read(root, 'dist/en/collections/two-tales/index.html');
+  assert.ok(left.includes('data-id="first-story"') && !left.includes('data-id="second-story"'));
+  const said = [];
+  assert.deepEqual(check({ root, story: 'collections', engine: plain, log: l => said.push(l) }), []);
+  assert.match(said.join('\n'), /010-two-tales\.yaml: second-story is a draft, left out of the collection/);
+  write('second-story');
+  await make(root);
+  assert.ok(!fs.existsSync(path.join(root, 'dist/collections')) && !fs.existsSync(path.join(root, 'dist/en/collections')), 'the pages of a collection that went are gone');
+});
+
+test('a collection is translated in the site catalogue, and a story cannot be named collections', async () => {
+  const root = copy();
+  edit(root, 'site.yaml', 'languages: [en]', 'languages: [en, tr]');
+  fs.mkdirSync(path.join(root, 'collections')); fs.mkdirSync(path.join(root, 'i18n'), { recursive: true });
+  fs.writeFileSync(path.join(root, 'collections/tales.yaml'), 'title: Tales\nstories: [first-story]\n');
+  fs.writeFileSync(path.join(root, 'i18n/tr.yaml'), 'collections.tales.title: Masallar\n');
+  await make(root);
+  const tr = read(root, 'dist/tr/collections/index.html');
+  assert.ok(tr.includes('<h2>Masallar</h2>') && tr.includes('<a href="tr/">Hikâyeler</a><a href="tr/collections/" aria-current="page">Koleksiyonlar</a>'), 'the list is in the page\'s language');
+  assert.ok(read(root, 'dist/tr/collections/tales/index.html').includes('<title>Masallar · '));
+  edit(root, 'content/first-story/story.yaml', 'id: first-story', 'id: collections');
+  await assert.rejects(make(root), /the story id "collections" names the folder dist\/collections\//);
+});
+
 test('follows in story.yaml chains two stories, and follows.js names each one\'s neighbours', async () => {
   const root = copy(), first = 'content/first-story/story.yaml', second = 'content/second-story/story.yaml';
   fs.cpSync(path.join(root, 'content/first-story'), path.join(root, 'content/second-story'), { recursive: true });

@@ -3,6 +3,7 @@
 ```
 kitap build [--strict [--no-store]] [--local-assets] [--changed] [--only <story>] [--story <id>] [--out <dir>]
 kitap check <story> [page id ...] [--places]
+kitap check collections
 kitap dev [--story <id>] [--out <dir>] [--port <n>]
 kitap i18n [<lang>] [--story <id>] [--stale | --stamp | --check]
 kitap image <file or url> <name> --caption <text> [--credit <text>] [--source <url>] [--story <id>]
@@ -30,6 +31,11 @@ review. Without a language, either flag covers every language from one build.
 `ok`. A page's text has the source's `@image` lines, link ids, count of paragraphs and headings, and every four digit
 number of the source in any script's digits. Every key of the story's catalogue and of the catalogues of the folders
 it uses has a value.
+
+`kitap check collections` prints every problem in the files of `collections/`, or `ok`: a file whose fields do not
+read, a story no folder holds, a story listed twice, two files of one id, a file that is no `<id>.yaml`, a cover that
+names a story outside the collection or one without a cover, and a title
+or summary without the site's default language. A draft in a collection is said and is no problem.
 
 `check` then runs the book's own checks. Each `plugins/checks/<name>.mjs` of the book exports a function as its
 default, and `check` calls them in the order of their names and prints each line a function returns as a problem,

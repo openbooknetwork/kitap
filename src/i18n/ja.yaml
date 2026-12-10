@@ -47,6 +47,10 @@ layout_right: "本文を右に"
 follows: "このストーリーは「{story}」の続きです。"
 next_story: "次のストーリー：{story}"
 all_levels: "すべてのレベル"
+stories: ストーリー
+collections: コレクション
+search_collections: "コレクションを検索"
+no_collection_match: "「{q}」に一致するコレクションはありません。"
 glossary: 用語集
 glossary_terms: 用語
 glossary_entry: 項目

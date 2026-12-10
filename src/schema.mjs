@@ -41,6 +41,10 @@ export const Site = z.object({
   pages: z.object({ bucket: z.string().min(1) }).strict().optional(), // the bucket kitap deploy writes dist/ to, in the account of assets.endpoint
 }).strict();
 
+// collections/<id>.yaml: a set of stories under a title, in the order the file lists them. cover names the story
+// of the collection whose cover stands for it, and without it the first story that has a cover does.
+export const Collection = z.object({ title: Translatable, summary: Translatable.optional(), cover: Id.optional(), stories: z.array(Id).min(1) }).strict();
+
 // The book's fields of story.yaml. storySchema(engine) adds the engine's under its id.
 export const StoryCore = {
   id: Id,

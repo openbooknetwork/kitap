@@ -47,6 +47,10 @@ layout_right: "Texte à droite"
 follows: "Cette histoire fait suite à {story}."
 next_story: "Histoire suivante : {story}"
 all_levels: "Tous les niveaux"
+stories: Histoires
+collections: Collections
+search_collections: "Rechercher une collection"
+no_collection_match: "Aucune collection ne correspond à « {q} »."
 glossary: Glossaire
 glossary_terms: Termes
 glossary_entry: Entrée

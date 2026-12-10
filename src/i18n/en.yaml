@@ -47,6 +47,10 @@ layout_right: Text on the right
 follows: "This story follows {story}."
 next_story: "Next story: {story}"
 all_levels: All levels
+stories: Stories
+collections: Collections
+search_collections: "Search collections"
+no_collection_match: "No collection matches “{q}”."
 glossary: Glossary
 glossary_terms: Terms
 glossary_entry: Entry

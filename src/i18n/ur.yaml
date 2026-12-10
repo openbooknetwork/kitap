@@ -47,6 +47,10 @@ layout_right: "متن دائیں طرف"
 follows: "یہ کہانی {story} کے بعد آتی ہے۔"
 next_story: "اگلی کہانی: {story}"
 all_levels: "تمام سطحیں"
+stories: کہانیاں
+collections: مجموعے
+search_collections: "مجموعے تلاش کریں"
+no_collection_match: "کوئی مجموعہ ”{q}“ سے نہیں ملتا۔"
 glossary: فرہنگ
 glossary_terms: اصطلاحات
 glossary_entry: اندراج

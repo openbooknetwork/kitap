@@ -12,6 +12,7 @@ maths.
 
 ```
 site.yaml                         the main page, the engine, the languages, the theme, the store
+collections/<id>.yaml             a collection: a title and the stories it holds
 i18n/<lang>.yaml                  the site's translations
 content/<story>/
   story.yaml                      id, title, summary, cover, languages, and the engine's fields under its key
@@ -37,6 +38,20 @@ levels: [beginner, intermediate, advanced]   # optional: the main page lists the
 
 Kitap ships the names of these three levels. A book with levels of its own names each as `levels.<id>` in
 `i18n/ui/<lang>.yaml`.
+
+```yaml
+# collections/ottoman-history.yaml: the file's name is the collection's id
+title: Ottoman history
+summary: From a beylik to an empire.   # optional
+cover: the-conquest                    # optional: the story whose cover stands for the collection, else the first
+stories: [the-conquest, the-siege]     # story ids, listed in this order
+```
+
+`/collections/` lists the collections and `/collections/ottoman-history/` the stories of one, each also below a
+language's folder, as `/tr/collections/`. The main page and these pages link both lists, Stories and Collections.
+Collections are listed by file name, and a number before the id orders them, as in `010-ottoman-history.yaml`. The
+title and summary are translated in `i18n/<lang>.yaml` as `collections.<id>.title` and `collections.<id>.summary`.
+A draft is left out of its collections. `kitap check collections` prints every problem in these files.
 
 ```yaml
 # story.yaml

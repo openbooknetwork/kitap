@@ -47,6 +47,10 @@ layout_right: "Texto à direita"
 follows: "Esta história vem depois de {story}."
 next_story: "Próxima história: {story}"
 all_levels: "Todos os níveis"
+stories: Histórias
+collections: Coleções
+search_collections: "Pesquisar coleções"
+no_collection_match: "Nenhuma coleção corresponde a “{q}”."
 glossary: Glossário
 glossary_terms: Termos
 glossary_entry: Verbete

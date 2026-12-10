@@ -68,6 +68,15 @@ header .prefs{position:relative}
 select#theme{width:100%;min-height:max(40px,2.857rem);background:var(--paper);color:var(--ink);border:1px solid var(--rule);border-radius:4px;padding:0 .571rem;font:inherit;cursor:pointer}
 select#theme:focus-visible{outline:2px solid var(--accent)}
 .intro{max-width:62ch;color:var(--ink-2);margin:0}
+.intro:empty,.tabs:empty,.heading:empty{display:none}
+/* a book with collections has two lists, its stories and its collections: every page links both, and marks its own */
+.tabs{display:flex;flex-wrap:wrap;gap:1.429rem;font-size:1rem;margin-block:-1.143rem -.857rem}
+.tabs a{color:var(--ink-2);text-decoration:none;min-height:max(40px,2.571rem);display:inline-flex;align-items:center;border-bottom:2px solid transparent}
+.tabs a:hover{color:var(--ink)}
+.tabs a:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.tabs a[aria-current]{color:var(--ink);border-bottom-color:var(--accent)}
+/* the collection the page lists, above its summary */
+.heading{font-size:1.571rem;line-height:1.2;margin-bottom:-.857rem}
 /* the list of stories, and beside it the story in hand: the engine's view of it, its cover and its summary */
 .home{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.05fr);gap:2.571rem;align-items:start}
 .list{display:flex;flex-direction:column;gap:.857rem;min-width:0}
@@ -151,7 +160,7 @@ html:lang(ko){word-break:keep-all}
 </style>
 </head>
 <body>
-<div class="wrap">
+<div class="wrap" id="wrap" data-view="home">
   <header>
     <h1 id="title"></h1>
     <div class="controls"><span class="network" id="network"></span><a class="contribute" id="contribute" target="_blank" rel="noopener" hidden></a>
@@ -168,6 +177,8 @@ html:lang(ko){word-break:keep-all}
       </div>
     </div>
   </header>
+  <nav class="tabs" id="tabs"></nav>
+  <h2 class="heading" id="heading"></h2>
   <p class="intro" id="intro"></p>
   <div class="home">
     <div class="list">
@@ -192,31 +203,61 @@ document.documentElement.dataset.palette = palette;
 let mode = pref('mode', MODES, 'auto');
 setModeAttr(mode);
 const L = field => pick(field, lang, S.defaultLanguage);
-// search: a case insensitive substring of the title in the current language, folded by that language's rules
+// The page is the main page, the list of the collections, or one collection, which lists its stories in its own
+// order and under no level. Each has its own address below the language's folder.
+const VIEW = ROUTE?.view ?? 'home';
+const COLLECTION = VIEW === 'collection' ? S.collections.find(c => c.id === ROUTE.id) : null;
+const STORIES = COLLECTION ? COLLECTION.stories.map(id => S.stories.find(s => s.id === id)) : S.stories;
+const LEVELS = COLLECTION ? null : S.levels;
+const route = l => VIEW === 'home' ? [l] : COLLECTION ? [l, 'collections', COLLECTION.id] : [l, 'collections'];
+function tabs(){
+  if (!S.collections) return '';
+  const tab = (href, name, on) => `<a href="${href}"${on ? ` aria-current="${on}"` : ''}>${esc(name)}</a>`;
+  return tab(folder(lang), S.ui[lang].stories, VIEW === 'home' ? 'page' : '') + tab(folder(lang, 'collections'), S.ui[lang].collections, VIEW === 'collections' ? 'page' : COLLECTION ? 'true' : '');
+}
+// search: a case insensitive substring of the title in the current language, folded by that language's rules, over
+// the stories, and over the collections on the page that lists them
 let query = '';
 // the level the reader chose to see alone, on a site that has levels
 let level = null;
 const visible = () => {
-  const q = query.trim().toLocaleLowerCase(lang), list = level ? S.stories.filter(s => s.level === level) : S.stories;
+  const q = query.trim().toLocaleLowerCase(lang), list = level ? STORIES.filter(s => s.level === level) : STORIES;
   return q ? list.filter(s => L(s.title).toLocaleLowerCase(lang).includes(q)) : list;
 };
 // The story in hand: the one under the pointer or the keyboard, else the first one listed. The stage beside the list
 // shows its cover and summary, and the engine's view of it, such as a globe that turns to where it happened.
 let active = null, view = null, turning = null;
 const wide = matchMedia('(min-width: 901px)');
+// the cover of a story or of a collection, the dark one on a dark screen, else its title in the cover's place
+const coverHtml = x => `<span class="cover">${x.cover ? `<picture>${x.coverDark && mode === 'auto' ? `<source srcset="${esc(x.coverDark)}" media="(prefers-color-scheme: dark)">` : ''}<img src="${esc(mode === 'dark' && x.coverDark ? x.coverDark : x.cover)}" alt=""></picture>` : `<span>${esc(L(x.title))}</span>`}</span>`;
+// The collection in hand, on the page that lists them: its cover, which is the cover of one of its stories, its
+// summary and the stories it holds. The engine's view shows the story the cover is from.
+let activeSet = null;
+const coverStory = c => S.stories.find(s => s.id === (c?.coverStory ?? c?.stories[0]));
+function showCollection(id, now){
+  const c = S.collections.find(x => x.id === id); if (!c) return;
+  const moved = activeSet !== id; activeSet = id;
+  for (const a of $('rows').querySelectorAll('a[data-collection]')) a.classList.toggle('on', a.dataset.collection === id);
+  const p = $('preview'); p.href = folder(lang, 'collections', c.id);
+  p.innerHTML = `${coverHtml(c)}
+    <span class="text"><span class="span">${num(c.stories.length, S.ui[lang], lang)}</span><h2>${esc(L(c.title))}</h2><p>${esc(L(c.summary))}</p>
+    <span class="meta">${c.stories.map(sid => `<span>${esc(L(S.stories.find(s => s.id === sid).title))}</span>`).join('')}</span></span>`;
+  const s = coverStory(c);
+  if (view && s && (moved || now)) { clearTimeout(turning); turning = setTimeout(() => view.show(s.place ?? null, s), now ? 0 : 150); }
+}
 function show(id, now){
   const s = S.stories.find(x => x.id === id); if (!s) return;
   const moved = active !== id; active = id;
   for (const a of $('rows').querySelectorAll('a[data-id]')) a.classList.toggle('on', a.dataset.id === id);
   const p = $('preview'); p.href = storyLink(s.id, storyLang(s));
-  p.innerHTML = `<span class="cover">${s.cover ? `<picture>${s.coverDark && mode === 'auto' ? `<source srcset="${esc(s.coverDark)}" media="(prefers-color-scheme: dark)">` : ''}<img src="${esc(mode === 'dark' && s.coverDark ? s.coverDark : s.cover)}" alt=""></picture>` : `<span>${esc(L(s.title))}</span>`}</span>
+  p.innerHTML = `${coverHtml(s)}
     <span class="text"><span class="span">${esc(L(s.span))}</span><h2>${esc(L(s.title))}</h2><p>${esc(L(s.summary))}</p>
     <span class="meta"><span>${num(s.pages, S.ui[lang], lang)} ${esc(plural(S.ui[lang].pages, s.pages, lang))}</span><span>${esc(s.languages.map(l => S.ui[l]?.name ?? l).join(', '))}</span></span></span>`;
   // the engine's view follows after a short wait, so it does not spin as the pointer crosses the list
   if (view && (moved || now)) { clearTimeout(turning); turning = setTimeout(() => view.show(s.place ?? null, s), now ? 0 : 150); }
 }
 // The engine's script takes the box and the stories from here, and hands back its view: { show(place, story) }.
-window.KITAP_HOME = { mount: $('place'), config: S.home?.config ?? null, view(v){ view = v; const s = S.stories.find(x => x.id === active); if (s) v.show(s.place ?? null, s); } };
+window.KITAP_HOME = { mount: $('place'), config: S.home?.config ?? null, view(v){ view = v; const s = VIEW === 'collections' ? coverStory(S.collections.find(c => c.id === activeSet)) : S.stories.find(x => x.id === active); if (s) v.show(s.place ?? null, s); } };
 // its libraries and its script come after the page has loaded, in order, and only where the stage shows
 function loadView(){
   if (!S.home || loadView.done || !wide.matches) return;
@@ -225,9 +266,11 @@ function loadView(){
 }
 function render(){
   document.documentElement.lang = lang; document.documentElement.dir = S.ui[lang].dir;
-  document.title = L(S.title);
+  document.title = VIEW === 'home' ? L(S.title) : `${COLLECTION ? L(COLLECTION.title) : S.ui[lang].collections} · ${L(S.title)}`;
   $('title').textContent = L(S.title);
-  $('intro').textContent = L(S.intro);
+  $('tabs').innerHTML = tabs();
+  $('heading').textContent = COLLECTION ? L(COLLECTION.title) : '';
+  $('intro').textContent = VIEW === 'home' ? L(S.intro) : COLLECTION ? L(COLLECTION.summary) : '';
   // phones keep the Contribute link in the settings panel instead of the header
   if (S.repository) for (const a of [$('contribute'), $('contribute-menu')]) { a.href = S.repository; a.textContent = S.ui[lang].contribute; a.hidden = false; }
   // the network line names the network as a link on wide screens, and is a line of the settings menu on phones
@@ -243,19 +286,32 @@ function render(){
   $('theme-label').textContent = S.ui[lang].theme; $('mode-label').textContent = S.ui[lang].mode;
   $('layout-label').textContent = S.ui[lang].layout; $('layouts').setAttribute('aria-label', S.ui[lang].layout);
   $('layouts').innerHTML = layoutButtons(S.ui[lang], pref('layout', LAYOUTS, 'center'));
-  $('search').placeholder = S.ui[lang].search_stories; $('search').setAttribute('aria-label', S.ui[lang].search_stories);
+  const searchLabel = VIEW === 'collections' ? S.ui[lang].search_collections : S.ui[lang].search_stories;
+  $('search').placeholder = searchLabel; $('search').setAttribute('aria-label', searchLabel);
   $('credit').innerHTML = credit(S.ui[lang]); $('credit').hidden = !S.credit;
-  $('levels').hidden = !S.levels;
-  if (S.levels) {
+  $('levels').hidden = !LEVELS || VIEW === 'collections';
+  if (VIEW === 'collections') {
+    const q = query.trim().toLocaleLowerCase(lang), found = q ? S.collections.filter(c => L(c.title).toLocaleLowerCase(lang).includes(q)) : S.collections;
+    $('rows').innerHTML = !found.length ? `<li class="empty">${esc(S.ui[lang].no_collection_match.replace('{q}', query.trim()))}</li>` : found.map(c => `
+    <li class="row">
+      <a href="${folder(lang, 'collections', c.id)}" data-collection="${esc(c.id)}">
+        <span class="span">${num(c.stories.length, S.ui[lang], lang)}</span><h2>${esc(L(c.title))}</h2>
+        <span class="brief">${esc(L(c.summary))}</span>
+      </a>
+    </li>`).join('');
+    if (found.length) showCollection(found.some(c => c.id === activeSet) ? activeSet : found[0].id);
+    return;
+  }
+  if (LEVELS) {
     $('levels').setAttribute('aria-label', S.ui[lang].all_levels);
     // a level with no story yet has no button
-    $('levels').innerHTML = [{ id: '', name: S.ui[lang].all_levels }, ...S.levels.filter(v => S.stories.some(s => s.level === v.id)).map(v => ({ id: v.id, name: L(v.name) }))]
+    $('levels').innerHTML = [{ id: '', name: S.ui[lang].all_levels }, ...LEVELS.filter(v => STORIES.some(s => s.level === v.id)).map(v => ({ id: v.id, name: L(v.name) }))]
       .map(v => `<button type="button" data-level="${esc(v.id)}" aria-pressed="${(level ?? '') === v.id}">${esc(v.name)}</button>`).join('');
   }
   const shown = visible();
   if (!shown.length) { $('rows').innerHTML = `<li class="empty">${esc(S.ui[lang].no_match.replace('{q}', query.trim()))}</li>`; return; }
   // a site with levels lists each level under its name, with the level's stories by title
-  $('rows').innerHTML = byLevel(shown, S.levels, lang, S.defaultLanguage).map(g => (g.level ? `
+  $('rows').innerHTML = byLevel(shown, LEVELS, lang, S.defaultLanguage).map(g => (g.level ? `
     <li class="level">${esc(L(g.level.name))} <small>${num(g.stories.length, S.ui[lang], lang)}</small></li>` : '') + g.stories.map(s => `
     <li class="row">
       <a href="${storyLink(s.id, storyLang(s))}" data-id="${esc(s.id)}">
@@ -263,14 +319,18 @@ function render(){
         <span class="brief">${esc(L(s.summary))}</span>
       </a>
     </li>`).join('')).join('');
-  show(shown.some(s => s.id === active) ? active : byLevel(shown, S.levels, lang, S.defaultLanguage)[0].stories[0].id);
+  show(shown.some(s => s.id === active) ? active : byLevel(shown, LEVELS, lang, S.defaultLanguage)[0].stories[0].id);
 }
 $('levels').addEventListener('click', e => {
   const b = e.target.closest('button[data-level]'); if (!b) return;
   level = b.dataset.level || null; render();
 });
 // the pointer over a row, or the keyboard on it, takes that story in hand
-const inHand = e => { const a = e.target.closest?.('a[data-id]'); if (a && a.dataset.id !== active) show(a.dataset.id); };
+const inHand = e => {
+  const a = e.target.closest?.('a[data-id],a[data-collection]'); if (!a) return;
+  if (a.dataset.collection) { if (a.dataset.collection !== activeSet) showCollection(a.dataset.collection); }
+  else if (a.dataset.id !== active) show(a.dataset.id);
+};
 $('rows').addEventListener('mouseover', inHand);
 $('rows').addEventListener('focusin', inHand);
 $('search').oninput = e => { query = e.target.value; render(); };
@@ -282,9 +342,9 @@ $('settings-btn').onclick = () => showSettings($('settings').hidden);
 $('layouts').onclick = e => { const b = e.target.closest('button[data-layout]'); if (b) saveLayout(b.dataset.layout); };
 document.addEventListener('click', e => { if (!$('settings').hidden && !e.target.closest('.prefs')) showSettings(false); });
 document.addEventListener('keydown', e => { if (e.key === 'Escape') showSettings(false); });
-$('lang').onchange = e => { lang = e.target.value; savePref('lang', lang); setRoute([lang], false); render(); };
-render(); setRoute([lang], false);
-$('stage').hidden = !S.stories.length; $('place').hidden = !S.home; $('stage').classList.toggle('plain', !S.home);
+$('lang').onchange = e => { lang = e.target.value; savePref('lang', lang); setRoute(route(lang), false); render(); };
+render(); setRoute(route(lang), false);
+$('stage').hidden = !STORIES.length; $('place').hidden = !S.home; $('stage').classList.toggle('plain', !S.home);
 if (document.readyState === 'complete') loadView(); else addEventListener('load', loadView);
 wide.addEventListener('change', loadView);
 </script>

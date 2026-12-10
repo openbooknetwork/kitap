@@ -47,6 +47,10 @@ layout_right: "Tekst po prawej"
 follows: "Ta opowieść jest dalszym ciągiem: {story}."
 next_story: "Następna opowieść: {story}"
 all_levels: "Wszystkie poziomy"
+stories: Opowieści
+collections: Kolekcje
+search_collections: "Szukaj kolekcji"
+no_collection_match: "Żadna kolekcja nie pasuje do „{q}”."
 glossary: Słowniczek
 glossary_terms: Hasła
 glossary_entry: Hasło
